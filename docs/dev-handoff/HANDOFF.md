@@ -220,6 +220,9 @@ The "Status Check" settings-table reading needs a Sheets permission. For this to
 
 - **Time estimate in the Status Check (Greg, 2026-11-09):** the check no longer calls `runTimeEstimator` (Code3.gs reads the first tab named "Development", which is the wrong tab when a blueprint has a "Development (Don't use)" tab). It reads the chosen tab itself, using Code3's parsing helpers (time in parentheses at the end of the heading, else an "Estimated time:" line right after it). An Advanced box under Course lets the user choose which sections count toward the per-module time target: numbered modules by default; named sections (projects, exams...) can be ticked in, numbered modules can be left out.
 
+
+- **Tool names that are dropdown chips (found 2026-12-05):** blueprints made by the Canvas extractor (private repo `Extraction-tools-private`, branch `all-tools`) show the Canvas tool name on each tool line as a dropdown chip, which `DocumentApp` cannot read. In Greg's CS 321 copy, 46 of 112 tool lines were chips (24 Page, 9 Discussion, 13 Assignment); the template tab's tool lines are plain text. `readToolLine11_` and `readToolLine13_` now fall back to `chipToolAt11_` (Code11.gs), which reads the chip through the Docs API only when the text gave no tool name and downloads the document at most once. Deploy, Draft and the Status Check all use it. Known gap: Deploy and Draft still read the first tab named "Development" (no tab picker), which is the wrong tab in CS 321.
+
 ### 3.5 Blueprint Tools Version Check (`Code14.gs` / `Sidebar14.html`)
 
 Added late. No mockup yet. Greg pastes code into Apps Script by hand, so this tells him which files to paste after an update.
