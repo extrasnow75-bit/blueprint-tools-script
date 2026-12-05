@@ -1,6 +1,6 @@
 // ============================================================
 // Blueprint Tools — Spikes.gs   (THROWAWAY: delete this file after the spikes)
-// Last updated on 2026-11-09 at 11:00 MST
+// Last updated on 2026-12-05 at 09:00 MST
 // ------------------------------------------------------------
 // Read-only checks for Setup Assistant. Nothing here writes to any
 // document or file. Run each function from the Apps Script editor (pick it in
@@ -143,4 +143,26 @@ function spikeStatusSpike13() {
       Logger.log('row ' + r + ' col ' + c + ': ' + JSON.stringify(cell.content).slice(0, 700));
     });
   }
+}
+
+
+/**
+ * Spike E (tool names that are dropdown chips). READ-ONLY. Run it from a blueprint's script
+ * project. For the first 12 activities of the tab the tools read (the first "Development" tab),
+ * it logs the tool name read from the text, the name read from a chip, and what the tools
+ * would use. Copy the log back to Claude Code.
+ */
+function spikeToolChipsSpike11() {
+  var doc = DocumentApp.getActiveDocument(), body = getDevelopmentTabBody(doc);
+  var ctx = chipCtx11_(doc), mods = scanDevStructure9_(body), shown = 0, chips = 0, total = 0;
+  Logger.log('Tab id used: ' + ctx.tabId);
+  mods.forEach(function (m) {
+    m.activities.forEach(function (slot) {
+      var text = readToolLine11_(body, slot.h4, null).tool;
+      var chip = text ? '' : chipToolAt11_(ctx, body, slot.h4);
+      total++; if (chip) chips++;
+      if (shown < 12) { shown++; Logger.log('%s | text: "%s" | chip: "%s"', slot.title.slice(0, 40), text, chip); }
+    });
+  });
+  Logger.log('%s activities in numbered modules; %s tool names came only from chips. Docs API failed: %s', total, chips, ctx.failed);
 }

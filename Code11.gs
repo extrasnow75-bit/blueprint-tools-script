@@ -5,7 +5,7 @@
 // settings table (a Google Sheet) and writes a link to that tab onto the
 // activity's tool line (the "Link to settings tab" phrase).
 // ------------------------------------------------------------
-// Last updated on 2026-11-03 at 08:30 MST
+// Last updated on 2026-12-05 at 09:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.2. Mockup: mockups/DeployB.png
@@ -37,7 +37,7 @@
 // ── CONSTANTS ────────────────────────────────────────────────
 
 // The words that get the link. Same phrase Code.gs writes (TOOL_SUFFIX).
-var BP_VER_Code11 = '2026-11-03 08:30';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code11 = '2026-12-05 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var LINK_PHRASE_11 = 'Link to settings tab';
 
@@ -202,6 +202,75 @@ function applyDeploy11(state) {
 }
 
 
+// ── TOOL NAMES THAT ARE DROPDOWN CHIPS ───────────────────────
+
+/**
+ * A tool line's Canvas tool name is sometimes a dropdown chip (blueprints made by the
+ * Canvas extractor, found by Greg's CS 321 test, 2026-12). DocumentApp cannot read a
+ * chip, so the tool name comes out empty. The Docs API can. This reads it, only when the
+ * text gave no name, and downloads the document at most once (ctx.structured caches it).
+ * ctx = {doc, tabId, structured}; build one with chipCtx11_. Used by Deploy, Draft and the
+ * Status Check (Code13.gs).
+ */
+function chipCtx11_(doc, tabId) {
+  return { doc: doc, tabId: tabId || devTabId11_(doc), structured: null, items: null, offset: 0, failed: false };
+}
+
+/** Id of the tab getDevelopmentTabBody picks: the first tab with "Development" in its name. */
+function devTabId11_(doc) {
+  var found = '';
+  (function walk(tabs) {
+    tabs.forEach(function (t) {
+      if (!found && /\bdevelopment\b/i.test(t.getTitle())) found = t.getId();
+      if (!found) walk(t.getChildTabs());
+    });
+  })(doc.getTabs());
+  return found;
+}
+
+/**
+ * The chip's tool name on the tool line under this heading, or '' (no chip, or the Docs
+ * API could not be read). Looks at the same lines as readToolLine11_.
+ */
+function chipToolAt11_(ctx, body, h4) {
+  if (!ctx || ctx.failed) return '';
+  try {
+    if (!ctx.items) {
+      if (!ctx.structured) ctx.structured = Docs.Documents.get(ctx.doc.getId(), { includeTabsContent: true });
+      var tab = null;
+      flattenDocsTabs_(ctx.structured).forEach(function (t) { if (!tab && (t.tabProperties || {}).tabId === ctx.tabId) tab = t; });
+      if (!tab) { ctx.failed = true; return ''; }
+      ctx.items = (((tab.documentTab || {}).body || {}).content || []).filter(function (e) { return !e.sectionBreak; });
+    }
+    var start = body.getChildIndex(h4), want = h4.getText().trim().slice(0, 30);
+    function textAt(k) {
+      var e = ctx.items[k];
+      return e && e.paragraph ? (e.paragraph.elements || []).map(function (x) { return x.textRun ? x.textRun.content : ''; }).join('').trim().slice(0, 30) : null;
+    }
+    if (textAt(start) !== want) {                       // line up the two views of the document once
+      var shifted = false;
+      for (var d = -3; d <= 3 && !shifted; d++) if (d !== 0 && textAt(start + d) === want) { ctx.offset = d; shifted = true; }
+      if (!shifted && textAt(start + ctx.offset) !== want) return '';
+    }
+    var n = ctx.items.length;
+    for (var i = start + ctx.offset + 1; i < Math.min(start + ctx.offset + 8, n); i++) {
+      var el = ctx.items[i];
+      if (!el.paragraph) continue;
+      var st = (el.paragraph.paragraphStyle || {}).namedStyleType || '';
+      if (st === 'HEADING_2' || st === 'HEADING_3' || st === 'HEADING_4') break;
+      var els = el.paragraph.elements || [];
+      for (var k = 0; k < els.length; k++) {
+        if (els[k].dropdown) {
+          var name = String(((els[k].dropdown.dropdownProperties || {}).displayValue) || '').trim();
+          return /^select tool$/i.test(name) ? '' : name;
+        }
+      }
+    }
+  } catch (e) { ctx.failed = true; }
+  return '';
+}
+
+
 // ── SCAN THE DEVELOPMENT TAB ─────────────────────────────────
 
 /**
@@ -212,11 +281,11 @@ function applyDeploy11(state) {
 function scanActivities11_(doc) {
   var devBody = getDevelopmentTabBody(doc);
   if (!devBody) throw new Error('Could not find a “Development” tab in this blueprint.');
-  var mods = scanDevStructure9_(devBody), out = [];
+  var mods = scanDevStructure9_(devBody), out = [], chipCtx = chipCtx11_(doc);
   mods.forEach(function (m) {
     var entry = { label: m.displayLabel || ('Module ' + m.num), activities: [] };
     m.activities.forEach(function (slot, si) {
-      var info = readToolLine11_(devBody, slot.h4);
+      var info = readToolLine11_(devBody, slot.h4, chipCtx);
       entry.activities.push({
         id: m.num + '.' + (si + 1),
         title: slot.title,
@@ -238,7 +307,7 @@ function scanActivities11_(doc) {
  * "Link to settings tab" words in it.
  * @returns {{tool: string, found: boolean, existingUrl: string|null, el, s, e}}
  */
-function readToolLine11_(body, h4) {
+function readToolLine11_(body, h4, ctx) {
   var out = { tool: '', found: false, existingUrl: null, el: null, s: 0, e: 0 };
   var H = DocumentApp.ParagraphHeading;
   var start = body.getChildIndex(h4), n = body.getNumChildren();
@@ -259,8 +328,10 @@ function readToolLine11_(body, h4) {
       out.found = true; out.el = t; out.s = at; out.e = at + LINK_PHRASE_11.length - 1;
       out.existingUrl = t.getLinkUrl(at) || null;
     }
+    if (!out.tool) out.tool = chipToolAt11_(ctx, body, h4);
     return out;
   }
+  if (!out.tool) out.tool = chipToolAt11_(ctx, body, h4);   // a tool line that is only a chip has no text
   return out;
 }
 

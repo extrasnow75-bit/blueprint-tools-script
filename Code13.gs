@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-11-09 at 14:00 MST
+// Last updated on 2026-12-05 at 09:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -23,6 +23,7 @@
 // helpers). Reuses, does NOT redefine:
 //   collectTabs, flattenDocsTabs_, TOOL_MARKER, CANVAS_TOOL_OPTIONS (Code.gs)
 //   getDevelopmentTabBody, extractDocId                             (Code2.gs)
+//   chipCtx11_, chipToolAt11_ (tool names that are dropdown chips)    (Code11.gs)
 //   timeFromHeading3, timeFromEstLine3, fmtMinutes3, fmtHours3, roundUpQtr3  (Code3.gs: time parsing and formatting only)
 //   scanDevStructure9_                                              (Code9.gs)
 //   dashboardTab10_, locateInstructorResource10_                    (Code10.gs)
@@ -45,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-11-09 14:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-05 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -212,6 +213,7 @@ function runStatusCheck13(opts) {
   var doc = DocumentApp.getActiveDocument();
   var checks = opts.checks || {};
   var devBody = devBody13_(doc, opts.devTabId);
+  var chipCtx = chipCtx11_(doc, opts.devTabId || (guessDevTab13_(listTabs13_(doc)) || {}).id || '');
   if (!devBody) throw new Error('Could not find the tab to check. Pick it in the “Tab to check” box.');
 
   var report = {
@@ -227,7 +229,7 @@ function runStatusCheck13(opts) {
   function addSection(m, label, short, extra) {
     var mod = { label: label, extra: !!extra, mins: 0, missingTimes: [], activities: [], counts: { untouched: 0, drafted: 0, green: 0, purple: 0, revised: 0, built: 0 }, ready: 0, mostly: 0, pctSum: 0, pct: 0, time: null };
     m.activities.forEach(function (slot) {
-      var tool = readToolLine13_(devBody, slot.h4);
+      var tool = readToolLine13_(devBody, slot.h4, chipCtx);
       var a = { title: slot.title, tool: tool.tool, stage: null, link: 'na' };
       if (checks.time) {
         var tmin = activityMinutes13_(devBody, slot);
@@ -292,8 +294,7 @@ function runStatusCheck13(opts) {
     var regions = homeSyllabusRegions13_(devBody);
     report.home = describeRegion13_(regions.home, false);
     report.syllabus = describeRegion13_(regions.syllabus, true);
-    var guessTab = opts.devTabId ? null : guessDevTab13_(listTabs13_(doc));
-    var rctx = { doc: doc, tabId: opts.devTabId || (guessTab ? guessTab.id : ''), structured: null };
+    var rctx = chipCtx;                                  // same tab, same cached download
     report.resources = {
       guide: resourceState13_(devBody, /Instructor Guide/i, rctx),
       suggestions: resourceState13_(devBody, /Course Suggestions?/i, rctx)
@@ -599,7 +600,7 @@ function suggestThemes13_(modules, known) {
 // ── ACTIVITY STAGE ───────────────────────────────────────────
 
 /** Tool line under an activity heading: tool name, any link on it, its paragraph. */
-function readToolLine13_(body, h4) {
+function readToolLine13_(body, h4, ctx) {
   var out = { tool: '', hasLink: false, el: null };
   var H = DocumentApp.ParagraphHeading;
   var start = body.getChildIndex(h4), n = body.getNumChildren();
@@ -614,8 +615,10 @@ function readToolLine13_(body, h4) {
     out.tool = (cut === -1 ? trimmed : text.slice(0, cut)).trim();
     out.el = para.editAsText();
     out.hasLink = anyLink13_(out.el);
+    if (!out.tool) out.tool = chipToolAt11_(ctx, body, h4);       // tool name is a dropdown chip (Code11.gs)
     return out;
   }
+  if (!out.tool) out.tool = chipToolAt11_(ctx, body, h4);   // a tool line that is only a chip has no text
   return out;
 }
 
