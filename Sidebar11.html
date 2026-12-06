@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar11.html | Last updated on 2026-11-03 at 08:30 MST
+<!-- Blueprint Tools — Sidebar11.html | Last updated on 2026-12-06 at 10:00 MST
 
      UI for "Deploy Settings Tables" (Code11.gs). Built to
      docs/dev-handoff/mockups/DeployB.png (activities grouped by module).
@@ -52,6 +52,10 @@
     .ex .ln { color: #c00000; font-weight: bold; } .ex .ln u { color: #0033a0; }
     .spin { font-size: 12px; color: #555; margin: 0 0 8px; }
     ul { margin: 4px 0 6px; padding-left: 18px; }
+    .sechead { display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin:0 0 6px; }
+    .sechead .sec { margin:0; }
+    .sechead .linkbtn { min-height:32px; padding:0 2px; }
+    .dim { color:#666; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -63,6 +67,14 @@
 <div id="err" class="err" hidden role="alert"></div>
 
 <div id="app" hidden>
+  <p class="sec">Tab to use</p>
+  <select class="sel" id="devTab" aria-label="Tab that holds the activities"></select>
+  <p class="m sh" id="tabNote"></p>
+  <div id="otherBox" hidden>
+    <div class="sechead"><p class="sec">Other Canvas Modules</p><button type="button" class="linkbtn" id="toggleOther">Clear all</button></div>
+    <p class="m sh">Projects, exams, Course Resources and other modules that are not numbered. Untick any you want left out.</p>
+    <div id="others"></div>
+  </div>
   <p class="sec">Settings table</p>
   <div class="card" id="tableCard"></div>
   <div id="pick" hidden>
@@ -112,6 +124,34 @@ function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function showErr(msg) { var e = $('err'); e.hidden = !msg; e.textContent = msg || ''; }
 
+// ── tab picker and Other Canvas Modules (all ticked by default) ──
+var lastTicked = null;
+function fillTabs(d) {
+  var opts = '';
+  if (!d.devTabId) opts += '<option value="">Choose the tab…</option>';
+  (d.tabs || []).forEach(function (t) { opts += '<option value="' + esc(t.id) + '"' + (t.id === d.devTabId ? ' selected' : '') + '>' + esc(t.title) + '</option>'; });
+  $('devTab').innerHTML = opts;
+  $('tabNote').textContent = d.devTabId ? 'Tabs with “Don’t use” in the name are skipped when guessing. Change it if this is the wrong tab.' : 'No tab named “Development” was found (or it is marked “Don’t use”). Pick the tab that holds the modules and activities.';
+}
+function renderOthers(list, tickedKeys) {
+  $('otherBox').hidden = !(list && list.length);
+  $('others').innerHTML = (list || []).map(function (x) {
+    var on = !tickedKeys || tickedKeys.indexOf(x.key) !== -1;
+    return '<label class="chk"><input type="checkbox" class="oc" value="' + esc(x.key) + '"' + (on ? ' checked' : '') + '> <span>' + esc(x.label) + ' <span class="dim">· ' + x.items + ' item' + (x.items === 1 ? '' : 's') + '</span></span></label>';
+  }).join('');
+  syncOther();
+}
+function syncOther() {
+  var boxes = document.querySelectorAll('.oc');
+  $('toggleOther').textContent = Array.prototype.every.call(boxes, function (c) { return c.checked; }) ? 'Clear all' : 'Select all';
+}
+function ticked() { return Array.prototype.map.call(document.querySelectorAll('.oc:checked'), function (c) { return c.value; }); }
+function chosen() { lastTicked = ticked(); return { devTabId: $('devTab').value, sections: lastTicked }; }
+function withChosen(state) { var c = chosen(); state.devTabId = c.devTabId; state.sections = c.sections; return state; }
+var currentList = [], lastTab = '';
+function beforeReread() { var any = false; for (var k in picks) if (picks[k]) { any = true; break; } return !any || confirm('Reading the blueprint again clears the tab choices you made on this screen. Continue?'); }
+function reread() { picks = {}; runPreview(); }
+
 google.script.run.withSuccessHandler(onInit).withFailureHandler(function (e) {
   $('loading').hidden = true; showErr('Could not start: ' + (e && e.message || e));
 }).getDeployInit11();
@@ -119,6 +159,7 @@ google.script.run.withSuccessHandler(onInit).withFailureHandler(function (e) {
 function onInit(d) {
   $('loading').hidden = true;
   $('app').hidden = false;
+  fillTabs(d); currentList = d.sections || []; lastTab = d.devTabId; renderOthers(currentList, null);
   if (!d.devOk) { showErr('This blueprint has no “Development” tab, so there is nothing to link.'); $('app').hidden = true; return; }
   if (d.found && d.table) { tableId = d.table.id; renderTable(d.table, 'Found through the Dashboard link.'); runPreview(); return; }
   $('tableCard').innerHTML = d.url
@@ -144,14 +185,14 @@ $('loadBtn').addEventListener('click', function () {
 function busy(on) { $('spin').hidden = !on; }
 
 function runPreview(keepResult) {
-  showErr(''); if (!keepResult) $('result').innerHTML = ''; $('loading').textContent = 'Reading the Development tab…'; $('loading').hidden = false;
+  showErr(''); if (!$('devTab').value) { $('loading').hidden = true; showErr('Pick the tab to use first (the “Tab to use” box above).'); return; } if (!keepResult) $('result').innerHTML = ''; $('loading').textContent = 'Reading the tab…'; $('loading').hidden = false;
   google.script.run.withSuccessHandler(function (p) {
     $('loading').hidden = true; PV = p;
     picks = {};
     p.modules.forEach(function (m) { m.activities.forEach(function (a) { if (a.gid) picks[a.id] = a.gid; }); });
     $('body').hidden = false;
     render();
-  }).withFailureHandler(function (e) { $('loading').hidden = true; showErr(e && e.message || e); }).previewDeploy11({ tableId: tableId });
+  }).withFailureHandler(function (e) { $('loading').hidden = true; showErr(e && e.message || e); }).previewDeploy11(withChosen({ tableId: tableId }));
 }
 $('rescanBtn').addEventListener('click', function () { runPreview(false); });
 
@@ -176,8 +217,9 @@ function render() {
   $('bar').innerHTML = '<i class="g" style="width:' + pct(cnt.exact) + '%"></i><i class="y" style="width:' + pct(cnt.suggested) + '%"></i><i class="r" style="width:' + pct(cnt.none) + '%"></i>';
   $('legend').innerHTML = '<span class="g"></span>' + cnt.exact + ' exact <span class="y"></span>' + cnt.suggested + ' suggested <span class="r"></span>' + cnt.none + ' no match' + (cnt.skip ? '<br>' + cnt.skip + ' not linked (Page activities, or no “Link to settings tab” words)' : '');
 
-  var h = '';
+  var h = '', shownOther = false;
   PV.modules.forEach(function (m) {
+    if (m.extra && !shownOther) { shownOther = true; h += '<p class="sec" style="margin:12px 0 6px">Other Canvas Modules</p>'; }
     var look = 0, n = 0;
     m.activities.forEach(function (a) { var s = stateOf(a); if (s === 'skip') return; n++; if (s !== 'exact') look++; });
     var open = openMods[m.label] || (look > 0 && openMods[m.label] === undefined);
@@ -249,7 +291,28 @@ $('applyBtn').addEventListener('click', function () {
     $('result').innerHTML = h;
     runPreview(true);
   }).withFailureHandler(function (e) { $('spin').hidden = true; updateSummary(); showErr(e && e.message || e); })
-    .applyDeploy11({ tableId: tableId, picks: picks, titles: titles, replace: $('replaceOn').checked });
+    .applyDeploy11(withChosen({ tableId: tableId, picks: picks, titles: titles, replace: $('replaceOn').checked }));
+});
+
+// ── tab or Other Canvas Modules changed: read the blueprint again ──
+$('devTab').addEventListener('change', function () {
+  if (!$('devTab').value) return;
+  if (!beforeReread()) { $('devTab').value = lastTab; return; }
+  lastTab = $('devTab').value;
+  google.script.run.withSuccessHandler(function (list) { renderOthers(list, null); reread(); })
+    .withFailureHandler(function (e) { showErr(e && e.message || e); }).getOtherModules11($('devTab').value);
+});
+document.addEventListener('change', function (e) {
+  if (!e.target.classList || !e.target.classList.contains('oc')) return;
+  if (!beforeReread()) { renderOthers(currentList, lastTicked); return; }
+  syncOther(); reread();
+});
+$('toggleOther').addEventListener('click', function () {
+  var boxes = document.querySelectorAll('.oc');
+  var all = Array.prototype.every.call(boxes, function (c) { return c.checked; });
+  if (!beforeReread()) return;
+  Array.prototype.forEach.call(boxes, function (c) { c.checked = !all; });
+  syncOther(); reread();
 });
 </script>
 </body>

@@ -5,7 +5,7 @@
 // settings table (a Google Sheet) and writes a link to that tab onto the
 // activity's tool line (the "Link to settings tab" phrase).
 // ------------------------------------------------------------
-// Last updated on 2026-12-05 at 09:00 MST
+// Last updated on 2026-12-06 at 10:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.2. Mockup: mockups/DeployB.png
@@ -22,6 +22,7 @@
 // helpers). Reuses, does NOT redefine:
 //   collectTabs, TOOL_MARKER, CANVAS_TOOL_OPTIONS            (Code.gs)
 //   getDevelopmentTabBody, extractDocId                      (Code2.gs)
+//   listTabs13_, guessDevTab13_, devBody13_, scanExtraSections13_ (Code13.gs: tab picker, Other Canvas Modules)
 //   scanDevStructure9_, matchKey9_, normTitle9_              (Code9.gs)
 //   dashboardTab10_, findDashLabel10_, LINKDOCS_SLOTS_10     (Code10.gs)
 //   pub10_                                                   (Code10.gs)
@@ -37,7 +38,7 @@
 // ── CONSTANTS ────────────────────────────────────────────────
 
 // The words that get the link. Same phrase Code.gs writes (TOOL_SUFFIX).
-var BP_VER_Code11 = '2026-12-05 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code11 = '2026-12-06 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var LINK_PHRASE_11 = 'Link to settings tab';
 
@@ -74,7 +75,10 @@ function showDeploySidebar11() {
  */
 function getDeployInit11() {
   var doc = DocumentApp.getActiveDocument();
-  var out = { found: false, url: null, table: null, error: null, devOk: !!getDevelopmentTabBody(doc) };
+  var tabs = listTabs13_(doc), guess = guessDevTab13_(tabs);
+  var out = { found: false, url: null, table: null, error: null, devOk: tabs.length > 0,
+              tabs: tabs, devTabId: guess ? guess.id : '', guessed: !!guess, sections: [] };
+  if (guess) { try { out.sections = otherModules11_(doc, guess.id); } catch (eSec) { /* the list is optional */ } }
   var url = null;
   try {
     var slot = null;
@@ -91,6 +95,25 @@ function getDeployInit11() {
     out.error = String(e && e.message || e);
   }
   return out;
+}
+
+/**
+ * "Other Canvas Modules": every Heading 2 section of the tab that is not a numbered module but
+ * holds items (projects, exams, Course Resources, anything a designer named). The sidebar gets it
+ * through getOtherModules11. Uses Code13.gs's scan.
+ * @returns {Array<{key: string, label: string, items: number}>}  keys are x0, x1... in document order
+ */
+function otherModules11_(doc, tabId) {
+  var body = devBody13_(doc, tabId);
+  if (!body) return [];
+  return scanExtraSections13_(body).map(function (x, i) {
+    return { key: 'x' + i, label: x.label.length > 70 ? x.label.slice(0, 67) + '...' : x.label, items: x.activities.length };
+  });
+}
+
+/** Sidebar-callable (no trailing underscore): the Other Canvas Modules list for the tab the user picked. */
+function getOtherModules11(tabId) {
+  return otherModules11_(DocumentApp.getActiveDocument(), tabId);
 }
 
 /**
@@ -119,14 +142,14 @@ function loadSettingsTable11(urlOrId) {
 function previewDeploy11(state) {
   var doc = DocumentApp.getActiveDocument();
   var table = loadSettingsTable11(state.tableId);
-  var acts = scanActivities11_(doc);
+  var acts = scanActivities11_(doc, state);
   var usable = table.tabs.filter(function (t) { return !t.excluded && !t.hidden; });
   var keys = usable.map(function (t) { return { tab: t, key: matchKey9_(t.name) }; });
   var usedGids = {};
 
   var modules = [];
   acts.forEach(function (m) {
-    var mod = { label: m.label, activities: [] };
+    var mod = { label: m.label, extra: !!m.extra, activities: [] };
     m.activities.forEach(function (a) {
       var row = { id: a.id, title: a.title, tool: a.tool || '', status: '', gid: '', how: '', note: '', existing: a.existingUrl || '' };
       if (a.isPage) {
@@ -154,6 +177,7 @@ function previewDeploy11(state) {
   return {
     table: { id: table.id, name: table.name, url: table.url, tabs: usable.map(function (t) { return { gid: t.gid, name: t.name }; }), skipped: table.tabs.filter(function (t) { return t.excluded || t.hidden; }).map(function (t) { return t.name; }) },
     modules: modules,
+    usedTab: state && state.devTabId ? { id: state.devTabId } : null,
     unusedTabs: unused,
     existingCount: existingCount
   };
@@ -172,7 +196,7 @@ function applyDeploy11(state) {
   var gidOk = {};
   table.tabs.forEach(function (t) { if (!t.excluded) gidOk[t.gid] = true; });
 
-  var acts = scanActivities11_(doc);
+  var acts = scanActivities11_(doc, state);
   var res = { added: 0, replaced: 0, same: 0, keptExisting: 0, skipped: 0, problems: [] };
 
   acts.forEach(function (m) {
@@ -278,16 +302,21 @@ function chipToolAt11_(ctx, body, h4) {
  * Private fields (_el/_s/_e) are for Apply only. Ids are "<module#>.<slot#>",
  * which is stable between Preview and Apply when the document has not changed.
  */
-function scanActivities11_(doc) {
-  var devBody = getDevelopmentTabBody(doc);
-  if (!devBody) throw new Error('Could not find a “Development” tab in this blueprint.');
-  var mods = scanDevStructure9_(devBody), out = [], chipCtx = chipCtx11_(doc);
-  mods.forEach(function (m) {
-    var entry = { label: m.displayLabel || ('Module ' + m.num), activities: [] };
-    m.activities.forEach(function (slot, si) {
+function scanActivities11_(doc, opts) {
+  opts = opts || {};
+  // The tab: the one the user picked, else the best guess, else the first "Development" tab.
+  var guess = opts.devTabId ? null : guessDevTab13_(listTabs13_(doc));
+  var tabId = opts.devTabId || (guess ? guess.id : '');
+  var devBody = tabId ? devBody13_(doc, tabId) : getDevelopmentTabBody(doc);
+  if (!devBody) throw new Error('Could not find the tab to read. Pick it in the “Tab to use” box.');
+  var mods = scanDevStructure9_(devBody), out = [], chipCtx = chipCtx11_(doc, tabId);
+
+  function addEntry(label, slots, idOf, extra) {
+    var entry = { label: label, extra: !!extra, activities: [] };
+    slots.forEach(function (slot, si) {
       var info = readToolLine11_(devBody, slot.h4, chipCtx);
       entry.activities.push({
-        id: m.num + '.' + (si + 1),
+        id: idOf(si),
         title: slot.title,
         tool: info.tool,
         isPage: info.tool === 'Page',
@@ -297,6 +326,18 @@ function scanActivities11_(doc) {
       });
     });
     out.push(entry);
+  }
+  mods.forEach(function (m) {
+    addEntry(m.displayLabel || ('Module ' + m.num), m.activities, function (si) { return m.num + '.' + (si + 1); }, false);
+  });
+
+  // Other Canvas Modules (projects, exams, Course Resources...): all included unless the sidebar
+  // sends the keys of the ones that are ticked. Ids are "x<section>.<item>".
+  var want = null;
+  if (opts.sections) { want = {}; opts.sections.forEach(function (k) { want[k] = true; }); }
+  scanExtraSections13_(devBody).forEach(function (x, i) {
+    if (want && !want['x' + i]) return;
+    addEntry(x.label.length > 70 ? x.label.slice(0, 67) + '...' : x.label, x.activities, function (si) { return 'x' + i + '.' + (si + 1); }, true);
   });
   return out;
 }

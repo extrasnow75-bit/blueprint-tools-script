@@ -6,7 +6,7 @@
 // kind of activity in the Development tab. Everything after that (filling the
 // tabs in) stays manual.
 // ------------------------------------------------------------
-// Last updated on 2026-11-03 at 09:10 MST
+// Last updated on 2026-12-06 at 10:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.3. Mockups: DraftTabs.png,
@@ -39,7 +39,7 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-var BP_VER_Code12 = '2026-11-03 09:10';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code12 = '2026-12-06 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var MAX_TAB_NAME_12 = 100;          // Greg: names stop at 100 characters
 var TEMPLATE_TAB_RE_12 = /template/i;
@@ -84,7 +84,7 @@ function showDraftSidebar12() {
 function previewDraft12(state) {
   var doc = DocumentApp.getActiveDocument();
   var table = loadSettingsTable11(state.tableId);
-  var acts = scanActivities11_(doc);
+  var acts = scanActivities11_(doc, state);
   var mode = state.mode === 'tool' || state.mode === 'activity' ? state.mode : 'kind';
 
   var templates = table.tabs.filter(function (t) { return TEMPLATE_TAB_RE_12.test(t.name); });

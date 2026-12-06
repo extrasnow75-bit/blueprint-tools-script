@@ -223,6 +223,9 @@ The "Status Check" settings-table reading needs a Sheets permission. For this to
 
 - **Tool names that are dropdown chips (found 2026-12-05):** blueprints made by the Canvas extractor (private repo `Extraction-tools-private`, branch `all-tools`) show the Canvas tool name on each tool line as a dropdown chip, which `DocumentApp` cannot read. In Greg's CS 321 copy, 46 of 112 tool lines were chips (24 Page, 9 Discussion, 13 Assignment); the template tab's tool lines are plain text. `readToolLine11_` and `readToolLine13_` now fall back to `chipToolAt11_` (Code11.gs), which reads the chip through the Docs API only when the text gave no tool name and downloads the document at most once. Deploy, Draft and the Status Check all use it. Known gap: Deploy and Draft still read the first tab named "Development" (no tab picker), which is the wrong tab in CS 321.
 
+
+- **Tab picker and "Other Canvas Modules" in Deploy and Draft (Greg, 2026-12-06):** both sidebars now have a "Tab to use" box (same guess as the Status Check, which skips tabs marked "Don't use"; with no guess the user must pick) and an "Other Canvas Modules" list of tickboxes for the named, unnumbered H2 sections (projects, exams, Course Resources...). All are ticked by default; Select all / Clear all. Changing the tab or a tickbox reads the blueprint again (Deploy asks first if the user has already changed matches; Draft asks first if the user added tabs by hand). The scan is `scanActivities11_(doc, {devTabId, sections})`, which reuses `listTabs13_`, `guessDevTab13_`, `devBody13_` and `scanExtraSections13_` from Code13.gs. Items in these sections are ids like `x0.1`.
+
 ### 3.5 Blueprint Tools Version Check (`Code14.gs` / `Sidebar14.html`)
 
 Added late. No mockup yet. Greg pastes code into Apps Script by hand, so this tells him which files to paste after an update.
