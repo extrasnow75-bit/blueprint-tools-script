@@ -7,7 +7,7 @@
 // PROTOTYPE. Written 2026-10-25. Run in Google at least three times (2026-10-25
 // and 2026-10-26) to make the sample Video List sheets. The renumbered Code15
 // version (2026-11-03) has not been run yet.
-// Last updated on 2026-12-06 at 11:00 MST
+// Last updated on 2026-12-06 at 12:00 MST
 // (Renumbered from Code10.gs / Sidebar10.html on 2026-11-03 so it could join the
 // Blueprint Tools repo without a file-name clash; names changed from ...10 to ...15.
 // Added to this repo on 2026-12-06. Only these header and comment lines differ from
@@ -41,7 +41,7 @@
 // The template Sheet that gets copied. It lives in a personal Google Drive for now
 // (shared so anyone with the link can view it); swap this ID when the template moves.
 // Everyone who runs the tool needs at least view access to it.
-var BP_VER_Code15 = '2026-12-06 11:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code15 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var VIDEO_LIST_TEMPLATE_ID_15 = '1e_tEV_zlZUZbCqiysHE2G-Fz430BEEkbY7CrCpBMkwo';
 
@@ -363,12 +363,14 @@ function extractLinks15_(textEl) {
     var url   = textEl.getLinkUrl(start);
     if (!url) continue;
     var strike = !!textEl.isStrikethrough(start);
+    var flagged = isBrokenMark15_(textEl.getBackgroundColor(start));
     var last = runs[runs.length - 1];
     if (last && last.url === url && last.end === start) {
       last.end = end;
       last.strike = last.strike && strike;
+      last.flagged = last.flagged || flagged;
     } else {
-      runs.push({ url: url, start: start, end: end, strike: strike, bare: false });
+      runs.push({ url: url, start: start, end: end, strike: strike, flagged: flagged, bare: false });
     }
   }
   var re = /(https?:\/\/[^\s<>"\]]+|www\.[^\s<>"\]]+)/gi;
@@ -376,10 +378,21 @@ function extractLinks15_(textEl) {
   while ((m = re.exec(txt)) !== null) {
     var s = m.index, e = s + m[0].length;
     var overlaps = runs.some(function (r) { return s < r.end && e > r.start; });
-    if (!overlaps) runs.push({ url: m[0], start: s, end: e, strike: !!textEl.isStrikethrough(s), bare: true });
+    if (!overlaps) runs.push({ url: m[0], start: s, end: e, strike: !!textEl.isStrikethrough(s),
+                               flagged: isBrokenMark15_(textEl.getBackgroundColor(s)), bare: true });
   }
   runs.sort(function (a, b) { return a.start - b.start; });
   return runs;
+}
+
+// The Canvas Extractor highlights a link that cannot work — a mistyped or
+// incomplete address, or a YouTube or Vimeo video that has been deleted — in
+// Google Docs' "light red 3". Such a link is listed as Needs review.
+var BROKEN_LINK_HIGHLIGHT_15 = '#f4cccc';
+var BROKEN_LINK_REASON_15 = 'Highlighted light red in the blueprint: the Canvas Extractor found that this link ' +
+                            'cannot work as written, or that the video has been deleted';
+function isBrokenMark15_(color) {
+  return String(color || '').toLowerCase() === BROKEN_LINK_HIGHLIGHT_15;
 }
 
 function handleLink15_(run, txt, nextRun, state, out) {
@@ -404,6 +417,7 @@ function handleLink15_(run, txt, nextRun, state, out) {
     title: titleOf15_(run, linkText, pre, txt, state),
     url: cls.url,
     strike: run.strike,
+    flagged: !!run.flagged,
     source: state.tab,
     module: location.module,
     detail: location.detail,
@@ -723,7 +737,8 @@ function driveFileKind15_(id) {
 function buildEntries15_(items, separate) {
   var order = [], byKey = {};
   items.forEach(function (it) {
-    var status = it.cls.kind === 'video' ? 'Video' : 'Needs review';
+    var status = it.cls.kind === 'video' && !it.flagged ? 'Video' : 'Needs review';
+    var reason = it.flagged ? BROKEN_LINK_REASON_15 : it.cls.reason;
     var loc = { source: it.source, module: it.module, detail: it.detail };
     if (!separate && it.cls.key && byKey[it.cls.key]) {
       var e = byKey[it.cls.key];
@@ -731,12 +746,19 @@ function buildEntries15_(items, separate) {
       e.strikes.push(it.strike);
       if (!e.title && it.title) e.title = it.title;
       if (!e.note && it.note) e.note = it.note;
-      if (status === 'Video') e.status = 'Video';   // a recognised link beats a flagged copy of it
+      if (it.flagged) {
+        // The same address marked broken anywhere is broken everywhere.
+        e.status = 'Needs review';
+        e.reason = BROKEN_LINK_REASON_15;
+        e.flagged = true;
+      } else if (status === 'Video' && !e.flagged) {
+        e.status = 'Video';   // a recognised link beats a flagged copy of it
+      }
       return;
     }
     var entry = {
       key: it.cls.key, id: it.cls.id, kind: it.cls.kind, platform: it.cls.platform, url: it.url,
-      title: it.title, note: it.note, reason: it.cls.reason, status: status,
+      title: it.title, note: it.note, reason: reason, status: status, flagged: !!it.flagged,
       locs: [loc], strikes: [it.strike],
       seconds: 0, captions: 'Unknown', looked: false
     };

@@ -5,7 +5,7 @@
 // settings table (a Google Sheet) and writes a link to that tab onto the
 // activity's tool line (the "Link to settings tab" phrase).
 // ------------------------------------------------------------
-// Last updated on 2026-12-06 at 10:00 MST
+// Last updated on 2026-12-06 at 12:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.2. Mockup: mockups/DeployB.png
@@ -20,7 +20,7 @@
 //
 // GAS FLAT NAMESPACE. Every name in this file ends in 11 (or 11_ for private
 // helpers). Reuses, does NOT redefine:
-//   collectTabs, TOOL_MARKER, CANVAS_TOOL_OPTIONS            (Code.gs)
+//   collectTabs, LEGACY_TOOL_MARKER, CANVAS_TOOL_OPTIONS            (Code.gs; the marker is in Code16.gs)
 //   getDevelopmentTabBody, extractDocId                      (Code2.gs)
 //   listTabs13_, guessDevTab13_, devBody13_, scanExtraSections13_ (Code13.gs: tab picker, Other Canvas Modules)
 //   scanDevStructure9_, matchKey9_, normTitle9_              (Code9.gs)
@@ -37,8 +37,8 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-// The words that get the link. Same phrase Code.gs writes (TOOL_SUFFIX).
-var BP_VER_Code11 = '2026-12-06 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+// The words that get the link. Same phrase Add Activity Titles writes (SETTINGS_TAB_PHRASE, Code16.gs).
+var BP_VER_Code11 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var LINK_PHRASE_11 = 'Link to settings tab';
 
@@ -358,10 +358,10 @@ function readToolLine11_(body, h4, ctx) {
     var para = child.asParagraph(), h = para.getHeading();
     if (h === H.HEADING2 || h === H.HEADING3 || h === H.HEADING4) break;
     var text = para.getText(), trimmed = text.trim();
-    var isToolLine = text.indexOf(TOOL_MARKER) !== -1 || text.indexOf(LINK_PHRASE_11) !== -1 || CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1;
+    var isToolLine = text.indexOf(LEGACY_TOOL_MARKER) !== -1 || text.indexOf(LINK_PHRASE_11) !== -1 || CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1;
     if (!isToolLine) continue;
     // Tool name = text before the marker or the old "; " separator.
-    var cut = text.search(new RegExp('\\s*(?:' + TOOL_MARKER + '|;)'));
+    var cut = text.search(new RegExp('\\s*(?:' + LEGACY_TOOL_MARKER + '|;)'));
     out.tool = (cut === -1 ? trimmed : text.slice(0, cut)).trim();
     var at = text.indexOf(LINK_PHRASE_11);
     if (at !== -1) {

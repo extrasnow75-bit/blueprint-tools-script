@@ -3,7 +3,7 @@
 // Create Model Module: inserts templated activity
 // directions into one user-selected module only.
 // ------------------------------------------------------------
-// Last updated on 2026-08-30 at 13:36 MDT
+// Last updated on 2026-12-06 at 12:00 MST
 // ------------------------------------------------------------
 //
 // Relies on shared helpers in Code2.gs (same GAS namespace):
@@ -15,7 +15,7 @@
 
 // ── SIDEBAR OPENER ───────────────────────────────────────────
 
-var BP_VER_Code5 = '2026-08-30 13:36';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code5 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 function showModelModuleNoAiSidebar() {
   var html = HtmlService.createHtmlOutputFromFile('Sidebar5')
@@ -47,6 +47,8 @@ function applyDirectionsToModule5(params) {
   if (!sourceDocId) throw new Error('Invalid source document URL.');
   var sourceDoc  = DocumentApp.openById(sourceDocId);
   var sourceTabs = collectTabs(sourceDoc);
+  // Where the source's icon chips sit, so the copies get their labels (Code16.gs).
+  var sourceChips = sourceChipMap_(sourceDocId, sourceTabs);
 
   // ── Open blueprint Development tab ──────────────────────
   var blueprintDoc = DocumentApp.getActiveDocument();
@@ -107,7 +109,8 @@ function applyDirectionsToModule5(params) {
       continue;
     }
 
-    replaceWithCopiedElements(devBody, placeholder, sourceElements);
+    replaceWithCopiedElements(devBody, placeholder, sourceElements,
+                              chipsForElements_(sourceChips, sourceElements));
     replacedCount++;
 
     // Body grew — keep index in sync.
@@ -116,12 +119,18 @@ function applyDirectionsToModule5(params) {
     i += delta;
   }
 
+  // Icon labels → smart chips (Code16.gs).
+  var docId = blueprintDoc.getId();
+  blueprintDoc.saveAndClose();
+  var chipNote = applySmartChips_(docId, null);
+
   return (
     '✅ Directions applied to ' + moduleTitle + '!\n\n' +
     'Directions inserted: ' + replacedCount  + '\n' +
     'Left blank:          ' + skippedCount   + '\n' +
     'Not found in source: ' + notFoundCount  + '\n\n' +
     'Review and revise the inserted directions, then run\n' +
-    '"Deploy Activity Directions" to push them to other modules.'
+    '"Deploy Activity Directions" to push them to other modules.' +
+    (chipNote ? '\n\n' + chipNote : '')
   );
 }

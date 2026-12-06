@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar.html | Last updated on 2026-09-07 at 20:28 MDT -->
+<!-- Blueprint Tools — Sidebar.html | Last updated on 2026-12-06 at 12:00 MST -->
 <html lang="en">
 <head>
   <base target="_top">
@@ -268,8 +268,9 @@
 
   <!-- Customize. Every box ships ticked, so the default run is exactly what it
        was before this panel existed. Unticking is the ONLY way to preserve the
-       template's dropdown chips (Select Day / Display header as / Select Tool),
-       which Apps Script cannot recreate once they are gone. -->
+       template's Select Day / Display header as dropdown chips, which this
+       tool does not recreate once they are gone. The Select Tool chip is kept:
+       it is set to the right tool (SmartChips.gs). -->
   <details id="customize">
     <summary>Customize <span id="cz-count"></span></summary>
     <p class="cz-intro">The following items will be added/modified:</p>
@@ -295,12 +296,11 @@
   </details>
 
   <p class="warn-note">
-    <strong>Note:</strong> to add &ldquo;Due by&hellip;&rdquo; markers or Canvas
-    tools, this tool deletes the template&rsquo;s original dropdown menus
-    (<em>Select Day</em>, <em>Display header as</em>, and <em>Select Tool</em>).
-    Apps Script cannot recreate those &mdash; to get them back, copy them from the
-    Blueprint template document. To keep them, untick those items in the
-    Customize menu.
+    <strong>Note:</strong> to add &ldquo;Due by&hellip;&rdquo; markers, this tool
+    deletes the template&rsquo;s original dropdown menus (<em>Select Day</em> and
+    <em>Display header as</em>). To get them back, copy them from the Blueprint
+    template document. To keep them, untick &ldquo;Due by&hellip;&rdquo; markers in the
+    Customize menu. Canvas tools and icons stay dropdown menus (smart chips).
   </p>
 
   <button class="run-btn" id="run-btn" onclick="runScript()"><span aria-hidden="true">▶</span> Run Script</button>
@@ -326,8 +326,15 @@
 </div>
 <script>
   let timer, startTime, lastNumModules;
-  const EST_KEY = 'bpTool1_msPerModule';
+  // _v2: the stored per-module figure used to absorb the whole run time. Now
+  // that the run has a fixed part (below), an old figure would over-estimate,
+  // so start the learning again under a new key.
+  const EST_KEY = 'bpTool1_msPerModule_v2';
   const DEFAULT_MS_PER_MODULE = 2500; // first-run guess; self-calibrates below
+  // Time every run takes whatever the module count: the smart-chip passes at
+  // the start and end (SmartChips.gs) each read and rewrite the whole
+  // Development tab once. Measured at about 15 s on a 7-module Blueprint.
+  const FIXED_RUN_MS = 15000;
   // Rolling per-module duration, persisted so the estimate improves over runs.
   // Wrapped in try/catch because localStorage can be unavailable in the sidebar
   // sandbox — in that case we just fall back to the default each time.
@@ -527,7 +534,7 @@
     document.getElementById('form').style.display     = 'none';
     document.getElementById('progress').style.display = 'block';
     lastNumModules = n;
-    const estTotalMs = getMsPerModule() * n;
+    const estTotalMs = FIXED_RUN_MS + getMsPerModule() * n;
     const clockEl = document.getElementById('clock');
     const etaEl   = document.getElementById('eta');
     startTime = Date.now();
@@ -548,7 +555,9 @@
     // Calibrate the estimate from this run's actual server time. Weighted
     // blend so it settles quickly but still adapts to changing doc sizes.
     if (lastNumModules > 0) {
-      const actualPerModule = (Date.now() - startTime) / lastNumModules;
+      // Only the per-module part is learned; the fixed part is taken off first.
+      const actualPerModule =
+        Math.max(500, (Date.now() - startTime - FIXED_RUN_MS) / lastNumModules);
       saveMsPerModule(Math.round(getMsPerModule() * 0.5 + actualPerModule * 0.5));
     }
     document.getElementById('progress').style.display = 'none';

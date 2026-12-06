@@ -267,8 +267,18 @@ Added to this repo 2026-12-06 (Greg asked); it was a prototype in the private re
 
 - The original (pre-renumber) tool was run in Google at least three times on 2026-10-25 and 26 to make sample Video List sheets. The renumbered copy has not been run since.
 - Needs the `youtube.readonly` scope and the YouTube Data API v3 advanced service (added to `appsscript.json` on 2026-12-06 with Greg's agreement). Both widen the authorization prompt for every user of the project.
-- Only header and comment lines differ from the private prototype; a personal address was removed from a comment.
+- Only header and comment lines differ from the private prototype; a personal address was removed from a comment. Since 2026-12-06 it also lists links the Canvas Extractor highlighted light red (#f4cccc: broken, or a deleted video) as Needs review.
 - Not yet reviewed for the public repo: the template Sheet ID, and the skip list of help-article hosts (includes an internal Confluence host name).
+
+### 3.8 Smart chips (`Code16.gs`, shared; no menu item)
+
+Added 2026-12-06, merged from the private repo's `claude/wizardly-cori-lmvcet` branch. Matches the Canvas Extractor (v1.2.0 and its all-tools build): on the Development tab the Canvas tool name is a dropdown chip from the tab's "Tool/Page" list (`{Assignment}; Link to settings tab`, `{Page}` alone, no black dot), each `[Name Icon]` is a chip from its "Icons" list, and each due-by header ends in two tabs and a chip from its "Text Header Display" list.
+
+- DocumentApp cannot read, write or copy a chip (it reads as empty text). Every tool that EDITS the Development tab opens it with `prepareDevTabForEdit_()` (chips become text), and after `saveAndClose()` calls `applySmartChips_(docId, devTabTitle)` (text becomes chips again, from the tab's own lists; returns a note for the run summary). Add Activity Titles, Deploy Activity Directions, Create Model Module and Design Map → Dev Tab do this.
+- Read-only code looks a chip up instead: `chipToolAtChild_(body, index)` (Code16) or `chipToolAt11_` (Code11). They overlap; fold into one when convenient.
+- The old black dot is `LEGACY_TOOL_MARKER` (was `TOOL_MARKER` in Code.gs); still recognised, never written. `TOOL_SUFFIX` is gone: use `toolLineSuffix(tool)`.
+- Function names predate the numbering rule and have no `16` suffix (`chip…`, `toolLine…`); they are unique across the project.
+- Needs the Docs advanced service (already in `appsscript.json`).
 
 ### 3.6 Permissions summary (decide these together, before editing `appsscript.json`)
 
@@ -350,7 +360,8 @@ Greg said he would send **unfilled** copies of the Instructor Guide and Agenda (
 | Docs API request pattern | `borderDueHeaders_` / `flattenDocsTabs_` in `Code.gs` |
 | `UrlFetchApp` precedent | `fetchAcademicCalendar7` / `fetchPage7_` in `Code8.gs` |
 | Title matching | `normTitle9_`, `keywordScore9_`, `matchActivities9_` in `Code9.gs` |
-| Constants | `TOOL_MARKER`, `TOOL_SUFFIX`, `CANVAS_TOOL_OPTIONS` in `Code.gs` |
+| Constants | `CANVAS_TOOL_OPTIONS` in `Code.gs`; `LEGACY_TOOL_MARKER`, `SETTINGS_TAB_PHRASE`, `toolLineSuffix()` in `Code16.gs` |
+| Smart chips | `prepareDevTabForEdit_`, `applySmartChips_`, `chipToolAtChild_` in `Code16.gs` (section 3.8) |
 
 Confirm each signature by reading the code before calling it; this list was made from a summary, not a fresh read.
 

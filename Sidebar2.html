@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar2.html | Last updated on 2026-09-04 at 09:44 MDT -->
+<!-- Blueprint Tools — Sidebar2.html | Last updated on 2026-12-06 at 12:00 MST -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -546,6 +546,8 @@
         .withSuccessHandler(function (res) {
           acc.replaced += (res && res.replaced) || 0;
           acc.noMatch  += (res && res.noMatch)  || 0;
+          // Every call re-checks the whole tab, so the last note is the current state.
+          acc.chipNote  = (res && res.chipNote) || '';
           doneModules  += group.length;
           updateEta();
           deployGroup(groups, gi + 1);
@@ -568,7 +570,8 @@
         'No match in model:      ' + acc.noMatch  + '\n' +
         'Total time:             ' + fmtClock(totalSec) + '\n\n' +
         'Review the deployed directions and update any\n' +
-        'module-specific details as needed.';
+        'module-specific details as needed.' +
+        (acc.chipNote ? '\n\n' + acc.chipNote : '');
 
       document.getElementById('spinner-area').classList.add('hidden');
       document.getElementById('main-form').classList.add('hidden');

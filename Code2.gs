@@ -2,14 +2,14 @@
 // Blueprint Tools — Code2.gs
 // Adds activity directions to the Development tab of a blueprint doc.
 // ------------------------------------------------------------
-// Last updated on 2026-09-25 at 14:25 MDT
+// Last updated on 2026-12-06 at 12:00 MST
 // ============================================================
 
 // -----------------------------------------------------------
 // CONSTANTS
 // -----------------------------------------------------------
 
-var BP_VER_Code2 = '2026-09-25 14:25';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code2 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const DEFAULT_SOURCE_URL =
   'https://docs.google.com/document/d/1jTBx3itcf-sI8RFbxzFEpGjkPZ-uFRsXJlWcgKhgywM/edit';
@@ -337,22 +337,23 @@ function readModuleContent_(body, moduleTitle) {
       // already had their own pair, duplicating them.
       if (/^estimated time/i.test(text))       continue;
       if (/link to settings tab$/i.test(text)) continue;
-      // The marker is as distinctive as either phrase above — no real
-      // directions text would ever contain "⏺" — so it is just as safe to
-      // skip anywhere in the slot. Needed because Page's tool line carries
-      // the marker with no "Link to settings tab" text after it at all.
-      if (text.indexOf(TOOL_MARKER) !== -1)    continue;
+      // The old circle marker is as distinctive as either phrase above — no
+      // real directions text would ever contain "⏺" — so it is just as safe
+      // to skip anywhere in the slot. Needed for older Page lines ("Page ⏺").
+      if (text.indexOf(LEGACY_TOOL_MARKER) !== -1) continue;
 
-      // Briefly (one commit), a resolved Page line carried no marker and no
-      // suffix at all — just the bare word "Page" — so nothing above catches
-      // that interim form. Unlike the checks above, this one is NOT safe to
+      // A Page line is the tool name alone ("Page"), so nothing above catches
+      // it. (When this runs inside Deploy, prepareDevTabForEdit_ has already
+      // turned the tool chip into that text; in a read-only sidebar the chip
+      // reads as a blank line and is skipped as one.) Unlike the checks above, this one is NOT safe to
       // run "anywhere in the slot": "Page", "Discussion", etc. are short
       // enough that real directions text could plausibly say one verbatim as
       // its own paragraph. Gating it on !pastPreamble confines it to before
       // any real content has been seen — where the tool line always sits by
       // construction — so a same-named paragraph deep in genuine content is
       // never mistaken for it.
-      if (!pastPreamble && CANVAS_TOOL_OPTIONS.indexOf(text) !== -1) continue;
+      // toolLineNames_ (Code16.gs): the six tools, "Select Tool" and "External Link".
+      if (!pastPreamble && toolLineNames_().indexOf(text) !== -1) continue;
 
       // Skip leading blank lines only.
       if (!pastPreamble) {
@@ -419,7 +420,10 @@ function applyDirectionsFromModel(params) {
     });
   }
 
-  var blueprintDoc = DocumentApp.getActiveDocument();
+  // Tool and icon chips → text first, so the model module's icons are copied
+  // as labels (DocumentApp cannot copy a chip) and turned back into chips at
+  // the end. See Code16.gs.
+  var blueprintDoc = prepareDevTabForEdit_();
   var devBody      = getDevelopmentTabBody(blueprintDoc);
   if (!devBody) throw new Error('Could not find a "Development" tab in this document.');
 
@@ -487,12 +491,17 @@ function applyDirectionsFromModel(params) {
     }
   }
 
+  var docId = blueprintDoc.getId();
+  blueprintDoc.saveAndClose();
+  var chipNote = applySmartChips_(docId, null);
+
   // Structured counts so the sidebar can call this once per target module and
   // accumulate totals across the run (enabling per-module progress + ETA).
   return {
     replaced: totalReplaced,
     noMatch:  totalNoMatch,
-    targets:  targetModuleTitles.length
+    targets:  targetModuleTitles.length,
+    chipNote: chipNote
   };
 }
 
@@ -537,6 +546,9 @@ function applyDirections(params) {
   if (!sourceDocId) throw new Error('Invalid source document URL.');
   var sourceDoc  = DocumentApp.openById(sourceDocId);
   var sourceTabs = collectTabs(sourceDoc);
+  // Where the source's icon chips sit, so the copies can be given their
+  // labels (Code16.gs). Null if the Docs service cannot read the source.
+  var sourceChips = sourceChipMap_(sourceDocId, sourceTabs);
 
   // ---- Open the blueprint (active) document and find the Development tab ----
   var blueprintDoc = DocumentApp.getActiveDocument();
@@ -588,7 +600,8 @@ function applyDirections(params) {
     }
 
     // Replace the placeholder paragraph with the copied content.
-    replaceWithCopiedElements(devBody, placeholder, sourceElements);
+    replaceWithCopiedElements(devBody, placeholder, sourceElements,
+                              chipsForElements_(sourceChips, sourceElements));
     replacedCount++;
 
     // After inserting, the body has grown — recalculate numChildren and i.
@@ -598,6 +611,11 @@ function applyDirections(params) {
     i += delta;
   }
 
+  // ---- Icon labels → smart chips ----
+  var docId = blueprintDoc.getId();
+  blueprintDoc.saveAndClose();
+  var chipNote = applySmartChips_(docId, null);
+
   // ---- Build summary string ----
   var summary =
     '\u2705 Activity Directions Added!\n\n' +
@@ -605,7 +623,7 @@ function applyDirections(params) {
     'Left blank (skipped): '    + skippedCount   + '\n' +
     'Not found in source: '     + notFoundCount;
 
-  return summary;
+  return chipNote ? summary + '\n\n' + chipNote : summary;
 }
 
 
@@ -681,7 +699,12 @@ function getActivityPattern(moduleTitle) {
 /**
  * Given the body and an H4 paragraph (activity heading), returns the tool type
  * found in the tool line immediately following the heading:
- *   "<Tool> ⏺ Link to settings tab"   — current format, every tool
+ *   {Tool chip}; Link to settings tab — current format (chip read through the
+ *                                        Docs service: chipToolAtChild_)
+ *   {Page chip}                       — current format for Page
+ *   "<Tool>; Link to settings tab"    — the same line while it is text
+ *   "Page"                            — likewise
+ *   "<Tool> ⏺ Link to settings tab"   — 2026-09 format, every tool
  *   "<Tool> ⏺; Link to settings tab"  — pre-2026-09, every tool but Page
  *   "Page ⏺"                          — pre-2026-09, Page (no Settings tab
  *                                        in Canvas to link to)
@@ -716,22 +739,25 @@ function getToolTypeForSlot(body, headingPara, knownIndex) {
     var text    = para.getText();
     var trimmed = text.trim();
 
-    // The marker alone identifies a resolved current-format line, Page
-    // included — it precedes whatever follows it (real suffix text, or
-    // nothing for Page). TOOL_MARKER comes from Code.gs: Apps Script gives
-    // every .gs file one shared global namespace, so this is the same
-    // constant, not a copy of it.
-    var markerIdx = text.indexOf(TOOL_MARKER);
+    // A tool chip reads as empty text here, so ask the Docs service which
+    // tool it shows (Code16.gs). Null when this line has no tool chip.
+    var chipTool = chipToolAtChild_(body, j);
+    if (chipTool) return normalizeToolName(chipTool) || chipTool;
+
+    // The old circle marker identifies a 2026-09 line, Page included.
+    // LEGACY_TOOL_MARKER comes from Code16.gs: Apps Script gives every
+    // .gs file one shared global namespace.
+    var markerIdx = text.indexOf(LEGACY_TOOL_MARKER);
     if (markerIdx !== -1) {
       var toolType = text.substring(0, markerIdx).trim();
       if (!toolType) return null;
       return normalizeToolName(toolType) || toolType;
     }
 
-    // No marker: either the bare-Page interim form, or a legacy line from
-    // before the marker existed. A bare, exact match against one of the six
-    // known tool names catches the former.
-    if (CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1) return trimmed;
+    // No marker: a bare tool name (the current Page line, as text), or a
+    // "<Tool>; Link to settings tab" line. A bare, exact match against one of
+    // the six known tool names catches the former.
+    if (toolLineNames_().indexOf(trimmed) !== -1) return trimmed;
 
     // Confirm this is actually the tool line BEFORE looking for a separator.
     // Without this the loop returns on the first paragraph carrying one, and
@@ -832,6 +858,11 @@ function findDirectionElements(sourceTabs, directionName) {
         elements.push(el);
       }
 
+      // Where this run of elements sits in the source, so the chips in it can
+      // be looked up (chipsForElements_ in Code16.gs).
+      elements.sourceTab   = t;
+      elements.sourceStart = contentStartIndex;
+
       // Trim trailing blank paragraphs.
       while (elements.length > 0) {
         var last = elements[elements.length - 1];
@@ -875,7 +906,7 @@ function findContentStartByIndex(body, h2Index) {
   // begins its real content with such a marker (e.g. "Overview (H2)", "[Reading
   // Icon] Required Readings (H2)", "Activity Directions (H2)"), and NONE of the
   // boilerplate lines above it — the demo title ("X.XX …"), "Estimated time:", or
-  // the "<Tool> ⏺ Link to settings tab" line — ever contain one. Anchoring here is
+  // the tool line ("{Tool}; Link to settings tab", or an older "⏺" form) — ever contain one. Anchoring here is
   // far more robust than enumerating every boilerplate line to skip: it doesn't
   // depend on the demo header's heading style, on the tool being a dropdown chip
   // (whose getText() is unreliable), or on how long the block's intro is — the
@@ -952,8 +983,8 @@ function findContentStartByIndex(body, h2Index) {
       // Skip "Note to add…" instructor notes.
       if (/^note to add/i.test(text))                                 { i++; continue; }
 
-      // Skip the "[Tool chip] ⏺ Link to settings tab" line (and any variant,
-      // including the older semicolon form) — the wording is what is matched.
+      // Skip the "{Tool chip}; Link to settings tab" line (and any older "⏺"
+      // variant) — the wording is what is matched.
       if (/link to settings tab/i.test(text))                         { i++; continue; }
 
       // This line is real content — stop skipping.
@@ -1017,7 +1048,7 @@ function findDirectionsPlaceholder(body, headingPara, knownIndex) {
  * @param {GoogleAppsScript.Document.Paragraph}      placeholder
  * @param {Array<GoogleAppsScript.Document.Element>} sourceElements
  */
-function replaceWithCopiedElements(body, placeholder, sourceElements) {
+function replaceWithCopiedElements(body, placeholder, sourceElements, sourceChips) {
   var insertIdx = body.getChildIndex(placeholder);
   placeholder.removeFromParent();
 
@@ -1028,7 +1059,11 @@ function replaceWithCopiedElements(body, placeholder, sourceElements) {
     var type = el.getType();
 
     if (type === DocumentApp.ElementType.PARAGRAPH) {
-      body.insertParagraph(insertIdx, el.asParagraph().copy());
+      var newPara = body.insertParagraph(insertIdx, el.asParagraph().copy());
+      // DocumentApp cannot copy a dropdown chip; give the copy the chip's
+      // label as text instead ("[Reading Icon]"). The chip pass at the end
+      // of the run turns it into a chip from this document's own list.
+      if (sourceChips) writeChipLabels_(newPara, sourceChips[k]);
       insertedCount++;
     } else if (type === DocumentApp.ElementType.LIST_ITEM) {
       var srcItem = el.asListItem();
@@ -1038,6 +1073,7 @@ function replaceWithCopiedElements(body, placeholder, sourceElements) {
       // exist in the destination document.
       newItem.setGlyphType(srcItem.getGlyphType());
       newItem.setNestingLevel(srcItem.getNestingLevel());
+      if (sourceChips) writeChipLabels_(newItem, sourceChips[k]);
       insertedCount++;
     } else if (type === DocumentApp.ElementType.TABLE) {
       body.insertTable(insertIdx, el.asTable().copy());

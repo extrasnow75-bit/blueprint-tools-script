@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-06 at 11:00 MST
+ * Last updated on 2026-12-06 at 12:00 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-06 11:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -37,7 +37,7 @@ const DUE_HEADER_RE = /due by\b.*mountain time/i;
 // than the one above. DUE_HEADER_RE only decides what gets a blue border, so
 // being permissive there costs nothing. Here a false positive destroys the
 // user's writing, so the line must START with "Due by" and carry no more than a
-// short tail — enough for "Unpublished text header in Canvas" or a trailing
+// short tail — enough for "Unpublished Text Header in Canvas" or a trailing
 // "Display header as:" chip, nowhere near enough for a sentence.
 //
 // The case this exists to refuse: a Directions paragraph reading "Submit your
@@ -47,29 +47,20 @@ const DUE_MARKER_RE = /^\s*due by\b[^.]{0,20}?\bat 11:59 p\.m\. mountain time\b.
 // The placeholder's companion chip, for the case where it is its own paragraph
 // rather than a right-tabbed run on the due-by line.
 const DISPLAY_AS_RE = /display header as/i;
-// The Canvas-tool line reads "<Tool> ⏺ Link to settings tab" — on every tool,
-// Page included. (QA's 2026-09 template change: earlier, Page had the marker
-// alone because it has no Settings tab in Canvas, and a semicolon sat between
-// the marker and the phrase. Both forms are still recognised on a re-run and
-// upgraded to the current one.)
+// The Canvas-tool line (2026-11, matching the template and the Canvas
+// Extractor): the tool name is a dropdown smart chip from the Development tab's
+// "Tool/Page" list, followed by "; Link to settings tab" in bold red — except
+// Page, which has no settings tab and is the chip alone:
 //
-// The circle replaced a grey background highlight on the tool name. QA marks
-// text light green once it is ready to go into Canvas, and a background colour
-// is a single attribute per character — the green overwrote the grey outright,
-// so the one cue that identified a Canvas tool vanished at exactly the moment
-// the line mattered most. A real character cannot be overwritten by a highlight.
-const TOOL_MARKER = '⏺';   // ⏺ BLACK CIRCLE FOR RECORD
-// The marker is black, not red: it is a structural mark that says "this line
-// tags a Canvas tool", not part of the tool's name. Keeping it out of the red
-// also stops it reading as punctuation belonging to the words on either side.
-const TOOL_MARKER_COLOR = BLACK;
-const TOOL_SUFFIX = ' ' + TOOL_MARKER + ' Link to settings tab';
-// Blueprints built before the marker landed still read "<Tool>; Link to settings
-// tab"; ones built between then and 2026-09 read "<Tool> ⏺; Link to settings
-// tab" or, for Page, "Page ⏺". All must be recognised: on a re-run over an old
-// document here, and by getToolTypeForSlot in Code2.gs, which reads this line
-// to decide which directions to deploy.
-const TOOL_SUFFIX_LEGACY = '; Link to settings tab';
+//   {Assignment}; Link to settings tab
+//   {Page}
+//
+// The black circle (⏺) that used to follow the tool name is gone. Lines that
+// still carry it, in any of its earlier forms, are recognised and upgraded.
+// The chip handling, the suffix rule (toolLineSuffix) and the line parser
+// (parseToolLineText_) live in Code16.gs. DocumentApp cannot see chips,
+// so this tool writes the line as bold red text and Code16.gs turns the
+// name into a chip once the run is saved.
 // The complete set of Canvas tools a slot may be tagged with. These strings are
 // load-bearing downstream — they are the DIRECTION_OPTIONS keys in Code2.gs and
 // the normaliseToolKey values in Sidebar5 — so they must match exactly.
@@ -171,7 +162,10 @@ function processBlueprint(params) {
   const requested = Number(params.numModules);
   if (!Number.isInteger(requested) || requested < 1 || requested > MAX_MODULES)
     throw new Error(`Number of modules must be a whole number from 1 to ${MAX_MODULES}.`);
-  const doc  = DocumentApp.getActiveDocument();
+  // Turns the Development tab's tool and icon smart chips back into text so
+  // this run can see them (Code16.gs). applySmartChips_ at the end turns
+  // them back into chips.
+  const doc  = prepareDevTabForEdit_();
   const tabs = collectTabs(doc);
   const designTab = tabs.find(t => /\bdesign\b/i.test(t.title));
   const devTab    = tabs.find(t => /\bdevelopment\b/i.test(t.title));
@@ -242,8 +236,15 @@ function processBlueprint(params) {
   // the Docs ADVANCED SERVICE, which is unavailable on some accounts — so a run
   // with due headers switched off now completes there instead of erroring at
   // the very end. And with no headers inserted there is nothing new to border.
+  const docId = doc.getId();
   if (doDue) applyDueHeaderBorders(doc, devTab.title);
-  return buildSummary(stats, params, activities, numModules);
+  else       doc.saveAndClose();
+  // Tool names and icon labels → smart chips, and every tool line brought to
+  // the current form (no ⏺; Page is the chip alone). Runs whatever the
+  // Customize boxes say: it changes how the lines look, not what they say.
+  const chipNote = applySmartChips_(docId, devTab.title);
+  const summary  = buildSummary(stats, params, activities, numModules);
+  return chipNote ? summary + '\n\n' + chipNote : summary;
 }
 // ── COLLECT TABS ──────────────────────────────────────────────────
 function collectTabs(doc) {
@@ -492,8 +493,8 @@ function createModule(body, modNum, params, insertIdx, activities) {
     zeroIndent_(ePara);
     ePara.setSpacingAfter(LINE_SPACE_AFTER);
     _fmt(ePara.editAsText(), { font: FONT, size: 11, italic: true });
-    // Select Tool ⏺ Link to settings tab
-    const tPara = add(TOOL_PLACEHOLDER + TOOL_SUFFIX);
+    // Select Tool; Link to settings tab  (the name becomes a chip at the end of the run)
+    const tPara = add(TOOL_PLACEHOLDER + toolLineSuffix(TOOL_PLACEHOLDER));
     tPara.setHeading(NORMAL);
     zeroIndent_(tPara);
     tPara.setSpacingAfter(LINE_SPACE_AFTER);
@@ -624,7 +625,7 @@ function insertActivitySlot(body, modNum, slotNum, activity, params, insertIdx, 
   zeroIndent_(ePara);
   ePara.setSpacingAfter(LINE_SPACE_AFTER);
   _fmt(ePara.editAsText(), { font: FONT, size: 11, italic: true });
-  const tPara = ins(TOOL_PLACEHOLDER + TOOL_SUFFIX);
+  const tPara = ins(TOOL_PLACEHOLDER + toolLineSuffix(TOOL_PLACEHOLDER));
   tPara.setHeading(NORMAL);
   zeroIndent_(tPara);
   tPara.setSpacingAfter(LINE_SPACE_AFTER);
@@ -707,45 +708,36 @@ function setNearbyTool(body, headingPara, toolValue) {
     const para = child.asParagraph();
     const h    = para.getHeading();
     if (h === H2 || h === H3 || h === H4) break;
-    const text          = para.getText();
-    const hasSelectTool = text.includes(TOOL_PLACEHOLDER);
-    // The marker alone is enough to identify a resolved line, Page included —
-    // it now precedes whatever follows it (real suffix text, or nothing).
-    const hasMarker     = text.includes(TOOL_MARKER);
-    // Match on the wording too, not just the separator: a Blueprint built
-    // before the marker landed reads "<Tool>; Link to settings tab" with no
-    // marker at all.
-    const hasSuffix     = text.includes('Link to settings tab');
-    // Briefly (one commit), a resolved Page line carried no marker and no
-    // suffix at all — just the bare word "Page" — so none of the checks above
-    // find it. A bare, exact match against one of the six known tool names
-    // catches that interim form back.
-    const isBareTool    = CANVAS_TOOL_OPTIONS.includes(text.trim());
-    if (!hasSelectTool && !hasMarker && !hasSuffix && !isBareTool) continue;
-    const suffix = TOOL_SUFFIX;
+    // Any form of the line: current ("Assignment; Link to settings tab",
+    // "Page"), the ⏺ forms, the "Select Tool" placeholder, or a hand-typed
+    // name ending in "Link to settings tab". A tool chip reads here as plain
+    // text because prepareDevTabForEdit_ turned it back into text first.
+    const text   = para.getText();
+    const parsed = parseToolLineText_(text);
+    if (!parsed) continue;
     try {
-      if (hasSelectTool) {
-        para.replaceText(TOOL_PLACEHOLDER, toolValue);
-        if (!hasMarker) {
-          // Legacy line, built before the marker landed: upgrade it to the
-          // current suffix. A slot createModule/insertActivitySlot just built
-          // already carries it.
-          para.replaceText(TOOL_SUFFIX_LEGACY, suffix);
-        }
-        _fmtToolLine(para);
-      } else if (hasMarker || hasSuffix || isBareTool) {
-        // Only rewrite the text when it is actually wrong. setText() replaces
-        // the whole run and resets every character attribute with it —
-        // background colour included — so an unconditional rewrite would strip
-        // QA's light-green "ready for Canvas" highlight off every tool line on
-        // each re-run. That highlight is the very thing the marker change exists
-        // to protect. _fmtToolLine still runs: it only sets foreground colour,
-        // font and weight, so it repairs formatting without touching the green.
-        // This is also what upgrades the pre-2026-09 forms — "<Tool> ⏺; Link
-        // to settings tab" and the marker-only "Page ⏺" — to the current one.
-        if (text !== toolValue + suffix) para.setText(toolValue + suffix);
-        _fmtToolLine(para);
+      // Edit characters in place rather than setText(): setText() resets every
+      // character attribute, background included, which would strip QA's
+      // light-green "ready for Canvas" highlight off the line on every re-run.
+      // Text inserted next to existing text takes on its formatting, so the
+      // highlight carries over to anything written here.
+      const t    = para.editAsText();
+      const want = toolLineSuffix(toolValue);
+      // The text after the name — only when it is one of this suite's own
+      // forms. Hand-written wording after the name is left exactly as it is.
+      // Done before the name so the name's offsets still hold.
+      if (parsed.standard && parsed.rest !== want) {
+        const restStart = parsed.start + parsed.name.length;
+        if (parsed.rest.length > 0) t.deleteText(restStart, restStart + parsed.rest.length - 1);
+        if (want) insertTextAt_(t, restStart, want);
       }
+      if (parsed.name !== toolValue) {
+        // Insert the new name after the old one, then remove the old one, so
+        // the new name picks up the old name's formatting.
+        insertTextAt_(t, parsed.start + parsed.name.length, toolValue);
+        t.deleteText(parsed.start, parsed.start + parsed.name.length - 1);
+      }
+      _fmtToolLine(para);
       Logger.log(`  Tool → ${toolValue}`);
       return true;
     } catch(e) {
@@ -927,6 +919,8 @@ function removeDueMarkers(elements) {
 //
 // The template ships every module with placeholder markers — "Due by
 // [Select Day] at 11:59 p.m. Mountain Time" plus a "Display header as:" chip.
+// The replacement header carries its own Text Header Display chip (made by
+// the chip pass); the day is written as plain text, not as a Due Days chip.
 // Leaving those in place stacked them directly above the headers this tool
 // inserts, so QA read every due date twice.
 //
@@ -942,8 +936,9 @@ function removeDueMarkers(elements) {
 // GATE: nothing is removed unless this module actually has headers going in.
 // A run made while the pattern table's due-day column is still blank — an
 // ordinary mid-build state — would otherwise strip the placeholders and put
-// nothing back. Apps Script cannot recreate a dropdown chip, so that is not
-// undoable inside the tool; recovery means re-copying the module by hand.
+// nothing back. The tool does not rebuild the placeholder's Select Day chip,
+// so that is not undoable inside the tool; recovery means re-copying the
+// module by hand.
 function placeDueHeaders(body, slotParas, activities, params, stats) {
   const H3 = DocumentApp.ParagraphHeading.HEADING3;
   // hasOwnProperty, not a bare lookup: google.script.run is callable directly,
@@ -955,7 +950,7 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
   const CANVAS_TEXT = {
     display:     'Text Header in Canvas',
     doNotBuild:  'Do not build in Canvas',
-    unpublished: 'Unpublished text header in Canvas'
+    unpublished: 'Unpublished Text Header in Canvas'
   };
   const canvasText = Object.prototype.hasOwnProperty.call(CANVAS_TEXT, params.canvasOption)
     ? CANVAS_TEXT[params.canvasOption]
@@ -983,10 +978,12 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
     const { day, targetPara } = targets[i];
     const childIdx = body.getChildIndex(targetPara);
     // The Canvas annotation rides on the SAME paragraph as the due-by header,
-    // separated by one space. As its own paragraph it wrapped to the next line
-    // and fell outside the header's blue top/bottom borders.
+    // after two tabs, as in the template. As its own paragraph it fell outside
+    // the header's blue top/bottom borders. It is written as text here; the
+    // chip pass at the end of the run (applySmartChips_) turns it into the
+    // template's "Text Header Display" dropdown chip.
     const headerText = `Due by ${day} at 11:59 p.m. Mountain Time`;
-    const headerPara = body.insertParagraph(childIdx, `${headerText} ${canvasText}`);
+    const headerPara = body.insertParagraph(childIdx, `${headerText}${HEADER_CHIP_GAP}${canvasText}`);
     headerPara.setHeading(H3);
     // A paragraph made by insertParagraph carries the document's DEFAULT
     // spacing, not the template header's, and setHeading does not supply it
@@ -1005,8 +1002,10 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
     targetPara.setSpacingBefore(TITLE_SPACE_AFTER_HEADER);
     const headerTxt = headerPara.editAsText();
     _fmt(headerTxt, { font: FONT, size: 15, bold: true, italic: false, color: DEEP_BLUE });
-    // Re-style just the annotation run (header + the separating space).
-    const annotStart = headerText.length + 1;
+    // Re-style just the annotation run (after the header and the two tabs).
+    // Red italic is how it reads if the tab has no "Text Header Display" list
+    // and it has to stay text; the chip pass gives a chip the template's look.
+    const annotStart = headerText.length + HEADER_CHIP_GAP.length;
     const annotEnd   = annotStart + canvasText.length - 1;
     headerTxt.setFontSize(annotStart, annotEnd, 11);
     headerTxt.setBold(annotStart, annotEnd, false);
@@ -1127,8 +1126,8 @@ function _fmt(textEl, opts) {
   if (opts.color  !== undefined) textEl.setForegroundColor(opts.color);
   return textEl;
 }
-// Paint a Canvas-tool line: Arial 11 bold red throughout, except the marker,
-// which is black. Also strips the old grey chip if the line is carrying one.
+// Paint a Canvas-tool line: Arial 11 bold red throughout. Also strips the old
+// grey chip if the line is carrying one.
 //
 // Every place that writes this line goes through here, so the two paths that
 // fill a slot — building it fresh and swapping a real tool into an existing
@@ -1138,9 +1137,12 @@ function _fmtToolLine(para) {
   const text = pt.getText();
   if (text.length === 0) return;
   _fmt(pt, { font: FONT, size: 11, bold: true, italic: false, color: RED });
-  const sepIdx = text.indexOf(TOOL_MARKER);
-  if (sepIdx !== -1) pt.setForegroundColor(sepIdx, sepIdx, TOOL_MARKER_COLOR);
   _clearGreyChip(pt, text.length);
+}
+// Text.insertText cannot insert at the very end of the text; appendText does.
+function insertTextAt_(textEl, offset, s) {
+  if (offset >= textEl.getText().length) textEl.appendText(s);
+  else textEl.insertText(offset, s);
 }
 // Remove the old grey chip from a tool line, and ONLY the old grey chip.
 //

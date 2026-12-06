@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar9.html | Last updated on 2026-09-12 at 21:14 MDT
+<!-- Blueprint Tools — Sidebar9.html | Last updated on 2026-12-06 at 12:00 MST
 
      UI for the "Design Map → Dev Tab (Module Titles, Objectives, & More)" tool
      (Code9.gs). The Module Titles panel
@@ -1435,6 +1435,8 @@
       RUN.acc.objectivesSkipped = RUN.acc.objectivesSkipped.concat(res.objectivesSkipped || []);
       RUN.acc.notesSkipped      = RUN.acc.notesSkipped.concat(res.notesSkipped || []);
       RUN.acc.unmatched         = RUN.acc.unmatched.concat(res.unmatched || []);
+      // Every chunk re-checks the whole tab, so the last note is the current state.
+      RUN.acc.chipNote          = res.chipNote || '';
     }
 
     RUN.modulesDone += group.length;
@@ -1494,6 +1496,7 @@
     section('Module Overviews left alone (%n):', a.objectivesSkipped);
     section('Activity notes left alone (%n):',   a.notesSkipped);
     section('Course Design Map rows with nowhere to go (%n):', a.unmatched);
+    if (a.chipNote) lines.push('', a.chipNote);
 
     return lines.join('\n');
   }

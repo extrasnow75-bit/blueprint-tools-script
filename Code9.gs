@@ -6,7 +6,7 @@
 // each Module Overview as a real numbered list, and every other row's notes
 // under that activity's "Directions go here…" placeholder.
 // ------------------------------------------------------------
-// Last updated on 2026-09-08 at 01:19 MDT
+// Last updated on 2026-12-06 at 12:00 MST
 // ------------------------------------------------------------
 //
 // Runs AFTER "Add Activity Titles, Tools, Due Date Headers, & Times", which is
@@ -45,7 +45,7 @@
 // The load-bearing contract with the Blueprint template: the tool writes a
 // field ONLY where its placeholder is still present, which is what makes
 // "skip and report" work without ever clobbering a designer's own text.
-var BP_VER_Code9 = '2026-09-08 01:19';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code9 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var TITLE_PLACEHOLDER_7 = 'Title';
 
@@ -477,21 +477,20 @@ function scanDevStructure9_(devBody) {
       // slot whose placeholder has already been consumed by Deploy.
       if (/^estimated time/i.test(trimmed))       { slot.lastPreamble = para; continue; }
       if (/link to settings tab$/i.test(trimmed)) { slot.lastPreamble = para; continue; }
-      // The marker is as distinctive as either test above — no genuine notes
-      // paragraph would ever contain "⏺" — so it is just as safe here. Needed
-      // because Page's tool line carries the marker with no "Link to settings
-      // tab" text after it at all.
-      if (trimmed.indexOf(TOOL_MARKER) !== -1)    { slot.lastPreamble = para; continue; }
+      // The old circle marker is as distinctive as either test above — no
+      // genuine notes paragraph would ever contain "⏺" — so it is just as
+      // safe here. Needed for older Page lines ("Page ⏺").
+      if (trimmed.indexOf(LEGACY_TOOL_MARKER) !== -1) { slot.lastPreamble = para; continue; }
 
-      // Briefly (one commit), a resolved Page line carried no marker and no
-      // suffix at all — just the bare word "Page" — so nothing above catches
-      // that interim form. Unlike the checks above, this one is NOT safe to
+      // A Page line is the tool name alone ("Page") — the chip, turned into
+      // text by prepareDevTabForEdit_ before this runs — so nothing above
+      // catches it. Unlike the checks above, this one is NOT safe to
       // run once real content may have started: "Page", "Discussion", etc.
       // are short enough that a genuine notes paragraph could say one
       // verbatim. Gating it on "nothing captured yet" confines it to before
       // real content begins, where the tool line always sits by construction.
       if (!slot.placeholder && slot.content.length === 0 &&
-          CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1) { slot.lastPreamble = para; continue; }
+          toolLineNames_().indexOf(trimmed) !== -1) { slot.lastPreamble = para; continue; }
       if (trimmed === '')                              continue;
 
       if (!slot.placeholder &&
@@ -1390,7 +1389,9 @@ function applyDesignMapModules9(params) {
   var pasteAnyway = params.pasteAnyway || {};
   var highlight   = params.highlight !== false;
 
-  var doc = DocumentApp.getActiveDocument();
+  // Tool and icon chips → text first: a Page line is a chip, which reads as a
+  // blank line and would put the notes above it. See Code16.gs.
+  var doc = prepareDevTabForEdit_();
 
   var devBody = getDevelopmentTabBody(doc);
   if (!devBody) throw new Error('Could not find a "Development" tab in this document.');
@@ -1550,9 +1551,14 @@ function applyDesignMapModules9(params) {
              moduleNums.length, objectivesWritten, notesWritten,
              objectivesSkipped.length, notesSkipped.length, unmatched.length);
 
+  var docId = doc.getId();
+  doc.saveAndClose();
+  var chipNote = applySmartChips_(docId, null);
+
   // Structured counts rather than prose: the sidebar calls this once per chunk
   // and accumulates across the whole run before rendering one summary.
   return {
+    chipNote:          chipNote,
     objectives:        objectivesWritten,
     notes:             notesWritten,
     objectivesSkipped: objectivesSkipped,
