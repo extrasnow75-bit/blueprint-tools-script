@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-11-06 at 00:24 MST
+ * Last updated on 2026-12-06 at 11:00 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-11-06 00:24';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-06 11:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -127,6 +127,8 @@ function onOpen() {
                                                        'showModuleDatesSidebar8')
     .addSeparator()
     .addItem('Development Status Check',               'showStatusSidebar13')
+    .addSeparator()
+    .addItem('Create Video List',                      'showVideoListSidebar15')
     .addSeparator()
     // Second from the bottom, directly above KB Article.
     .addItem('Blueprint Tools Version Check',          'showVersionDialog14')

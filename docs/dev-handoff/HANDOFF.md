@@ -62,8 +62,9 @@ Menu order (final, with a separator between every item):
 8. Deploy Settings Tables
 9. Specialty Tool: Add Module Dates &/or Holiday Modules *(existing)*
 10. Development Status Check
-11. Blueprint Tools Version Check (second from the bottom, directly above KB Article)
-12. KB Article *(existing)*
+11. Create Video List
+12. Blueprint Tools Version Check (second from the bottom, directly above KB Article)
+13. KB Article *(existing)*
 
 Build order: **10 → 11 → 12 → 13 → 14**, one branch per tool after the first (for example `deploy-settings-tables`). Greg preferred building the settings-table tools before the Status Check. The Version Check (`Code14.gs` / `Sidebar14.html`) comes last.
 
@@ -259,6 +260,15 @@ Nothing else: no "what changed" notes, no per-file explanations. If everything i
 
 
 **Built (2026-11-03, branch `version-check`; untested in Apps Script).** `Code14.gs` / `Sidebar14.html`, menu item second from the bottom. Pop-up is modeless (Greg agreed 2026-11-03), so the document stays usable while it is open. Compares against `master` only, using `version-manifest.json` on master, which `scripts/version_manifest.py --sync` generates from each file's `Last updated on` header (date and time, zone label ignored). Each `.gs` file now carries `var BP_VER_<FileName> = 'YYYY-MM-DD HH:MM';` right after its header (all existing Code files got one); sidebar files are read through `HtmlService` and their header comment is the stamp. The stamp lookup uses `new Function('return typeof BP_VER_X ...')`, which sees `var` and `const` alike, so it does not depend on `globalThis` (still to be confirmed in Apps Script). Dialog shows only: out-of-date files (yours vs master), files on master but missing here, and, per Greg, files that are newer than master or not on master, with the sentence "You are likely working with some test scripts that haven't been officially released yet." One line when all is current. Optional save as a new blueprint tab or Google Doc in the blueprint's folder (shared helper `saveLines13_` in `Code13.gs`). **Not-on-master detection** works by probing the usual names (`Code`, `Code1`..`Code40`, `Sidebar`, `Sidebar1`..`Sidebar40`); it cannot list a script's real file list, so unusually named files, or `.gs` files without a stamp, are not found. `CLAUDE.md` now says to run the sync script before every commit. **Until the manifest is on master the tool reports "GitHub master does not have a version list yet".** To test earlier, temporarily point `MANIFEST_URL_14` at a branch.
+
+### 3.7 Create Video List (`Code15.gs` / `Sidebar15.html`)
+
+Added to this repo 2026-12-06 (Greg asked); it was a prototype in the private repo `blueprint-tools-script-private`, branch `video-list-code15` (renumbered from Code10/Sidebar10 so the names do not clash). Scans the tabs the user picks for video links (hyperlinks and bare URLs), classifies each from its URL (video, needs review, skip), looks up Google Drive file types and YouTube and Vimeo titles and lengths, then copies the template Sheet (`VIDEO_LIST_TEMPLATE_ID_15`, in a personal Drive, anyone with the link can view) and writes the rows next to the blueprint.
+
+- The original (pre-renumber) tool was run in Google at least three times on 2026-10-25 and 26 to make sample Video List sheets. The renumbered copy has not been run since.
+- Needs the `youtube.readonly` scope and the YouTube Data API v3 advanced service (added to `appsscript.json` on 2026-12-06 with Greg's agreement). Both widen the authorization prompt for every user of the project.
+- Only header and comment lines differ from the private prototype; a personal address was removed from a comment.
+- Not yet reviewed for the public repo: the template Sheet ID, and the skip list of help-article hosts (includes an internal Confluence host name).
 
 ### 3.6 Permissions summary (decide these together, before editing `appsscript.json`)
 

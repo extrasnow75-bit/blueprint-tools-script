@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<!-- Blueprint Tools — Sidebar15.html | Last updated on 2026-12-06 at 11:00 MST
+     PROTOTYPE, written 2026-10-25, run at least three times since (renumbered from Sidebar10.html on 2026-11-03)
+
+     UI for "Create Video List" (Code15.gs). Pick the tabs to scan, say how to
+     treat a video that appears more than once, optionally add to an earlier
+     list, then run. Styling and the spinner/notice/summary shell follow
+     Sidebar9 so the tools look alike. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <base target="_top">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      color: #333;
+      padding: 14px 16px 24px;
+      line-height: 1.5;
+    }
+
+    h3 { color: #0033a0; font-size: 15px; font-weight: bold; margin-bottom: 10px; }
+    h4 { font-size: 13px; font-weight: bold; color: #333; margin: 14px 0 6px; }
+
+    .intro { font-size: 12px; color: #555; margin-bottom: 12px; }
+    .hint  { font-size: 12px; color: #555; margin: 2px 0 6px; }
+
+    .notice {
+      font-size: 12px;
+      border-radius: 3px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .notice.warn  { background: #fff4e5; border: 1px solid #e0b070; color: #6b4400; }
+    .notice.error { background: #fdecea; border: 1px solid #e0a0a0; color: #8a1c12; }
+    .notice.info  { background: #eef2fb; border: 1px solid #b8c6e8; color: #1c3566; }
+    .notice ul { margin: 4px 0 0 16px; }
+    .notice li { margin-bottom: 2px; }
+
+    .check-list { list-style: none; padding: 0; margin: 0; }
+    .check-item { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; }
+    .check-item input[type="checkbox"] {
+      width: 15px; height: 15px; flex-shrink: 0; margin-top: 2px;
+      cursor: pointer; accent-color: #0033a0;
+    }
+    .check-item label { font-size: 12px; color: #333; cursor: pointer; }
+
+    .check-links { font-size: 12px; color: #555; margin-bottom: 6px; }
+    .check-links button {
+      background: none; border: none; padding: 0; color: #0033a0;
+      font-size: 12px; cursor: pointer; text-decoration: underline;
+    }
+
+    .radio-option { display: block; font-size: 12px; color: #333; margin-bottom: 5px; cursor: pointer; }
+    .radio-option input[type="radio"] { margin-right: 6px; }
+
+    .select-input {
+      width: 100%; padding: 6px 8px; font-size: 12px; font-family: Arial, sans-serif;
+      border: 1px solid #767676; border-radius: 3px; background: #fff; color: #333;
+      margin: 4px 0 8px;
+    }
+    .select-input:focus {
+      outline: 2px solid transparent; outline-offset: 2px;
+      border-color: #0033a0; box-shadow: 0 0 0 2px rgba(0,51,160,.35);
+    }
+
+    .divider { border: none; border-top: 2px solid #aab2c8; margin: 14px 0; }
+
+    .btn-row { margin-top: 16px; }
+    .run-btn, .again-btn {
+      display: inline-block; padding: 8px 18px; color: #fff;
+      font-family: Arial, sans-serif; font-size: 13px; font-weight: bold;
+      border: none; border-radius: 4px; cursor: pointer;
+    }
+    .run-btn   { background: #0033a0; }
+    .run-btn:hover { background: #002080; }
+    .run-btn:disabled { background: #5a6da8; cursor: default; }
+    .again-btn { background: #555; }
+    .again-btn:hover { background: #333; }
+
+    .spinner-wrap { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+    .spinner {
+      width: 20px; height: 20px; border: 3px solid #ccc; border-top-color: #0033a0;
+      border-radius: 50%; animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+    .spinner-text { font-size: 12px; color: #333; }
+
+    .result-link { display: inline-block; margin: 6px 0 10px; color: #0033a0; font-weight: bold; }
+    .count-table { border-collapse: collapse; margin: 4px 0 8px; font-size: 12px; }
+    .count-table td { padding: 2px 14px 2px 0; }
+    .count-table td:last-child { text-align: right; padding-right: 0; }
+
+    details { margin: 8px 0; font-size: 12px; }
+    details summary { cursor: pointer; color: #0033a0; }
+    .skipped-list { margin: 6px 0 0 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto; }
+    .skipped-list li { padding: 3px 0; border-bottom: 1px solid #eef0f4; word-break: break-word; }
+    .skipped-reason { color: #555; }
+  </style>
+</head>
+<body>
+
+<h3>Create Video List</h3>
+
+<div id="loading" class="spinner-wrap" role="status" aria-live="polite">
+  <div class="spinner" aria-hidden="true"></div>
+  <div class="spinner-text">Reading this blueprint&hellip;</div>
+</div>
+
+<div id="load-error" class="notice error" role="alert" style="display:none;"></div>
+
+<div id="main" style="display:none;">
+  <p class="intro">Finds the links to video in the tabs you pick and saves them to a Google Sheet in this blueprint&rsquo;s folder.</p>
+
+  <div id="template-error" class="notice error" role="alert" style="display:none;"></div>
+
+  <h4 id="tabs-head">Tabs to scan</h4>
+  <div class="check-links">
+    <button type="button" id="all-btn">Select all</button> &middot;
+    <button type="button" id="none-btn">Select none</button>
+  </div>
+  <ul class="check-list" id="tab-list" aria-labelledby="tabs-head"></ul>
+  <p class="hint">Likely tabs are already checked. Check any tab that holds pasted course content, such as a Canvas export.</p>
+
+  <hr class="divider">
+
+  <fieldset style="border:none;">
+    <legend><h4 style="margin-top:0;">If a video appears more than once</h4></legend>
+    <label class="radio-option"><input type="radio" name="dup" value="merge" checked> One row, listing every place it appears</label>
+    <label class="radio-option"><input type="radio" name="dup" value="separate"> A separate row for each place</label>
+  </fieldset>
+
+  <div id="existing-section" style="display:none;">
+    <hr class="divider">
+    <fieldset style="border:none;">
+      <legend><h4 style="margin-top:0;">A video list already exists for this blueprint</h4></legend>
+      <label class="radio-option"><input type="radio" name="existing" value="new" checked> Create a separate new spreadsheet</label>
+      <label class="radio-option"><input type="radio" name="existing" value="addTabs"> Add new tabs to an existing spreadsheet</label>
+      <select id="existing-select" class="select-input" aria-label="Existing spreadsheet" disabled></select>
+    </fieldset>
+  </div>
+
+  <hr class="divider">
+
+  <label class="check-item" style="cursor:pointer;">
+    <input type="checkbox" id="lookups" checked>
+    <span>Look up video length and titles (YouTube and Vimeo)</span>
+  </label>
+  <p class="hint">Length stays blank for Panopto, publisher and Drive videos. Add those by hand in the sheet.</p>
+
+  <div class="btn-row">
+    <button id="run-btn" class="run-btn" type="button">Create Video List</button>
+  </div>
+</div>
+
+<div id="progress" style="display:none;" role="status" aria-live="polite">
+  <div class="spinner-wrap">
+    <div class="spinner" aria-hidden="true"></div>
+    <div class="spinner-text">Scanning and building the list&hellip; <span id="clock">0:00</span></div>
+  </div>
+  <p class="hint">Large blueprints with many Drive links can take a few minutes. Keep this sidebar open.</p>
+</div>
+
+<div id="result" style="display:none;">
+  <div id="result-body" tabindex="-1"></div>
+  <div class="btn-row"><button id="again-btn" class="again-btn" type="button">Run again</button></div>
+</div>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var timer = null, startTime = 0;
+
+  function el(tag, attrs, text) {
+    var e = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  // ── Load ───────────────────────────────────────────────────
+  google.script.run
+    .withSuccessHandler(onData)
+    .withFailureHandler(function (err) {
+      $('loading').style.display = 'none';
+      var box = $('load-error');
+      box.textContent = 'Could not read this blueprint: ' + (err && err.message ? err.message : err);
+      box.style.display = 'block';
+    })
+    .getVideoListSidebarData15();
+
+  function onData(d) {
+    $('loading').style.display = 'none';
+    $('main').style.display = 'block';
+
+    if (d.error) {
+      $('template-error').textContent = d.error;
+      $('template-error').style.display = 'block';
+      $('run-btn').disabled = true;
+    }
+
+    var list = $('tab-list');
+    d.tabs.forEach(function (t) {
+      var li = el('li', { 'class': 'check-item' });
+      var cb = el('input', { type: 'checkbox', id: 'tab-' + t.index, value: String(t.index) });
+      cb.checked = !!t.checked;
+      var lb = el('label', { 'for': 'tab-' + t.index }, t.title);
+      li.appendChild(cb); li.appendChild(lb);
+      list.appendChild(li);
+    });
+
+    if (d.existing && d.existing.length) {
+      $('existing-section').style.display = 'block';
+      var sel = $('existing-select');
+      d.existing.forEach(function (x) {
+        var o = el('option', { value: x.id }, x.name + ' (updated ' + x.modified + ')');
+        sel.appendChild(o);
+      });
+      var radios = document.getElementsByName('existing');
+      Array.prototype.forEach.call(radios, function (r) {
+        r.addEventListener('change', function () {
+          sel.disabled = (selectedValue('existing') !== 'addTabs');
+        });
+      });
+    }
+  }
+
+  function selectedValue(name) {
+    var r = document.getElementsByName(name);
+    for (var i = 0; i < r.length; i++) if (r[i].checked) return r[i].value;
+    return '';
+  }
+
+  function setAllTabs(on) {
+    var boxes = $('tab-list').getElementsByTagName('input');
+    for (var i = 0; i < boxes.length; i++) boxes[i].checked = on;
+  }
+  $('all-btn').addEventListener('click', function () { setAllTabs(true); });
+  $('none-btn').addEventListener('click', function () { setAllTabs(false); });
+
+  // ── Run ────────────────────────────────────────────────────
+  $('run-btn').addEventListener('click', function () {
+    var boxes = $('tab-list').getElementsByTagName('input');
+    var idx = [];
+    for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) idx.push(parseInt(boxes[i].value, 10));
+    if (!idx.length) {
+      $('template-error').textContent = 'Check at least one tab to scan.';
+      $('template-error').style.display = 'block';
+      return;
+    }
+    $('template-error').style.display = 'none';
+
+    var existingAction = $('existing-section').style.display === 'none' ? 'new' : selectedValue('existing');
+    var params = {
+      tabIndexes: idx,
+      duplicates: selectedValue('dup'),
+      existingAction: existingAction,
+      existingId: existingAction === 'addTabs' ? $('existing-select').value : '',
+      lookups: $('lookups').checked
+    };
+
+    $('main').style.display = 'none';
+    $('progress').style.display = 'block';
+    startTime = Date.now();
+    timer = setInterval(function () {
+      var s = Math.floor((Date.now() - startTime) / 1000);
+      $('clock').textContent = Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+    }, 1000);
+
+    google.script.run
+      .withSuccessHandler(onDone)
+      .withFailureHandler(onError)
+      .createVideoList15(params);
+  });
+
+  function showResult() {
+    clearInterval(timer);
+    $('progress').style.display = 'none';
+    $('result').style.display = 'block';
+    $('result-body').focus();
+  }
+
+  function onError(err) {
+    var body = $('result-body');
+    body.textContent = '';
+    body.appendChild(el('div', { 'class': 'notice error', role: 'alert' },
+      'Error: ' + (err && err.message ? err.message : err)));
+    showResult();
+  }
+
+  function onDone(r) {
+    var body = $('result-body');
+    body.textContent = '';
+
+    if (r.none) {
+      body.appendChild(el('div', { 'class': 'notice info' }, 'No videos or links to review were found in the tabs you picked, so no spreadsheet was created.'));
+    } else {
+      body.appendChild(el('div', { 'class': 'notice info' }, 'Video list created.'));
+      var a = el('a', { href: r.url, target: '_blank', 'class': 'result-link' }, 'Open the spreadsheet');
+      body.appendChild(a);
+      if (r.savedNote) body.appendChild(el('div', { 'class': 'notice warn' }, r.savedNote));
+
+      var tbl = el('table', { 'class': 'count-table' });
+      [['Videos', r.videoCount], ['Needs review', r.reviewCount], ['Other links skipped', r.skippedCount]].forEach(function (p) {
+        var tr = el('tr'); tr.appendChild(el('td', null, p[0])); tr.appendChild(el('td', null, String(p[1])));
+        tbl.appendChild(tr);
+      });
+      body.appendChild(tbl);
+
+      if (r.videoRows !== r.videoCount) {
+        body.appendChild(el('p', { 'class': 'hint' }, r.videoRows + ' rows, because some videos appear in more than one place.'));
+      }
+      if (r.byPlatform && r.byPlatform.length) {
+        body.appendChild(el('h4', null, 'By platform'));
+        var pt = el('table', { 'class': 'count-table' });
+        r.byPlatform.forEach(function (p) {
+          var tr = el('tr'); tr.appendChild(el('td', null, p[0])); tr.appendChild(el('td', null, String(p[1])));
+          pt.appendChild(tr);
+        });
+        body.appendChild(pt);
+      }
+    }
+
+    if (r.warnings && r.warnings.length) {
+      var w = el('div', { 'class': 'notice warn' });
+      var ul = el('ul');
+      r.warnings.forEach(function (m) { ul.appendChild(el('li', null, m)); });
+      w.appendChild(ul);
+      body.appendChild(w);
+    }
+
+    if (r.skipped && r.skipped.length) {
+      var det = el('details');
+      det.appendChild(el('summary', null, 'Skipped links (' + r.skippedCount + (r.skipped.length < r.skippedCount ? ', first ' + r.skipped.length + ' shown' : '') + ')'));
+      var sl = el('ul', { 'class': 'skipped-list' });
+      r.skipped.forEach(function (s) {
+        var li = el('li');
+        li.appendChild(el('div', null, s.text || s.url));
+        li.appendChild(el('div', { 'class': 'skipped-reason' }, s.reason));
+        sl.appendChild(li);
+      });
+      det.appendChild(sl);
+      body.appendChild(det);
+    }
+    showResult();
+  }
+
+  $('again-btn').addEventListener('click', function () {
+    $('result').style.display = 'none';
+    $('main').style.display = 'block';
+    $('run-btn').focus();
+  });
+</script>
+</body>
+</html>
