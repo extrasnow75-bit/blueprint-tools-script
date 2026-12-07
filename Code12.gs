@@ -6,6 +6,9 @@
 // tab per group of similar activities (the default) or one per activity, and
 // links each activity's tool line to its new tab. Filling the tabs in stays
 // manual.
+// ------------------------------------------------------------
+// Last updated on 2026-12-07 at 18:33 MST
+// ------------------------------------------------------------
 //
 // NAMES AND LINKS follow the Canvas Extractor's linked extraction
 // (shared/linkedTabs.ts, electron/ipc/comprehensivePlan.ts), so a Sheet made
@@ -22,9 +25,6 @@
 //   - The tool line's "Link to settings tab" becomes "Module 1 Quiz Settings
 //     Tab" (the letter last when there is one), linked to the tab, in blue
 //     #0000EE, underlined, not bold. The "; " before it stays red.
-// ------------------------------------------------------------
-// Last updated on 2026-12-07 at 17:38 MST
-// ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.3. Mockups: DraftTabs.png,
 // A1Title.png. UI: Sidebar12.html. Runs BEFORE Deploy Settings Tables
@@ -63,7 +63,7 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-var BP_VER_Code12 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code12 = '2026-12-07 18:33';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var MAX_TAB_NAME_12 = 100;          // Google's limit, letters included
 var TAB_NAME_LIMIT_12 = 60;         // the extractor's limit, letters not included

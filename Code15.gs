@@ -4,10 +4,11 @@
 // Scans the tabs the user picks for links to video, then writes them to a
 // Google Sheet copied from a template and saved next to the blueprint.
 // ------------------------------------------------------------
+// Last updated on 2026-12-07 at 18:33 MST
+// ------------------------------------------------------------
 // PROTOTYPE. Written 2026-10-25. Run in Google at least three times (2026-10-25
 // and 2026-10-26) to make the sample Video List sheets. The renumbered Code15
 // version (2026-11-03) has not been run yet.
-// Last updated on 2026-12-06 at 12:00 MST
 // (Renumbered from Code10.gs / Sidebar10.html on 2026-11-03 so it could join the
 // Blueprint Tools repo without a file-name clash; names changed from ...10 to ...15.
 // Added to this repo on 2026-12-06. Only these header and comment lines differ from
@@ -41,7 +42,7 @@
 // The template Sheet that gets copied. It lives in a personal Google Drive for now
 // (shared so anyone with the link can view it); swap this ID when the template moves.
 // Everyone who runs the tool needs at least view access to it.
-var BP_VER_Code15 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code15 = '2026-12-07 18:33';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var VIDEO_LIST_TEMPLATE_ID_15 = '1e_tEV_zlZUZbCqiysHE2G-Fz430BEEkbY7CrCpBMkwo';
 
