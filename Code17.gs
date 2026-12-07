@@ -6,7 +6,7 @@
 // Blueprint sits in, including subfolders) plus the shared reference
 // documents listed in the "How To Set Up And Use a Project Work Station"
 // doc. Also shows the project's current design-cycle week (from the
-// Dashboard's "Design Cycle:" line and the Course Design and
+// Dashboard's "Cycle:" (or older "Design Cycle:") line and the Course Design and
 // Development Schedule calendar).
 //
 // Gemini Notebook has no API for Workspace accounts yet, so the user
@@ -41,7 +41,7 @@
 //   findDashLabel10_. (Code.gs): collectTabs.
 //
 // HOW THE CYCLE IS WORKED OUT
-//   IDCs write the Design Cycle line in many ways ("Fall Cycle 1",
+//   IDCs write the Cycle line in many ways ("Fall Cycle 1",
 //   "F1", "Fall1", "Fall 1", "FA 01", with or without dates written as
 //   "August 31", "Aug 31" or "08/31"). The calendar is the reference, so
 //   the line only has to give enough to pick one cycle:
@@ -81,7 +81,7 @@ var MULTI_SEMESTER_SHEET_ID_17 = '';
 // IDC is likely to open.
 var CAL_WINDOW_DAYS_17 = 400;
 
-// A date on the Design Cycle line counts as "the cycle's start" when it
+// A date on the Cycle line counts as "the cycle's start" when it
 // is within this many days of the Week 1 event's first day.
 var START_DATE_TOLERANCE_DAYS_17 = 6;
 
@@ -658,18 +658,18 @@ function getProjectWeek17() {
   var doc = DocumentApp.getActiveDocument();
   var tz  = Session.getScriptTimeZone();
 
-  // 1. Read the Design Cycle line.
+  // 1. Read the Cycle line.
   var line = readDesignCycleLine17(doc);
   if (line === null) {
     return { ok: false, message:
-      'I couldn\'t find a "Design Cycle:" line on the Dashboard tab. ' +
+      'I couldn\'t find a "Cycle:" line on the Dashboard tab. ' +
       'Check that the Blueprint has a Dashboard tab and that the line ' +
-      'starts with "Design Cycle:".' };
+      'starts with "Cycle:" (or "Design Cycle:").' };
   }
   var parsed = parseDesignCycleLine17(line);
   if (!parsed.term && !parsed.cycle && !parsed.date) {
     return { ok: false, line: line, message:
-      'The Design Cycle line doesn\'t say which cycle this is. Add the ' +
+      'The Cycle line doesn\'t say which cycle this is. Add the ' +
       'term and cycle (for example "Fall Cycle 1") or the start date, ' +
       'then run this again.' };
   }
@@ -741,8 +741,8 @@ function getProjectWeek17() {
 // ── READING THE DASHBOARD ────────────────────────────────────
 
 /**
- * Returns the text after "Design Cycle:" on the Dashboard tab, or null
- * if there is no such line. Handles three layouts:
+ * Returns the text after "Cycle:" (the template) or "Design Cycle:" (older
+ * blueprints) on the Dashboard tab, or null if there is no such line. Handles three layouts:
  *   • "Design Cycle: Fall Cycle 1" in one paragraph (the template),
  *   • the label in one table cell and the value in the next cell,
  *   • the label on its own line and the value on the next paragraph.
@@ -755,24 +755,31 @@ function readDesignCycleLine17(doc) {
   });
   if (!dash) return null;
 
-  var hit = dash.body.findText('(?i)design\\s*cycle\\s*:?');
-  if (!hit) return null;
-
-  var para = hit.getElement().getParent();
-  // findText can land inside a nested element; climb to the paragraph.
-  while (para && para.getType() !== DocumentApp.ElementType.PARAGRAPH &&
-         para.getType() !== DocumentApp.ElementType.LIST_ITEM) {
-    para = para.getParent();
+  // The template's label is "Cycle:"; older blueprints say "Design Cycle:".
+  // Only a line that STARTS with the label counts, so "Fall Cycle 1:" in
+  // other text is never mistaken for it.
+  var lineRe = /^\s*(?:design\s*)?cycle\s*:/i;
+  var para = null, seg = '';
+  var hit = dash.body.findText('(?i)cycle\\s*:');
+  while (hit && !seg) {
+    var p = hit.getElement().getParent();
+    // findText can land inside a nested element; climb to the paragraph.
+    while (p && p.getType() !== DocumentApp.ElementType.PARAGRAPH &&
+           p.getType() !== DocumentApp.ElementType.LIST_ITEM) {
+      p = p.getParent();
+    }
+    if (p) {
+      // A paragraph may hold several Dashboard lines joined by soft returns.
+      var segments = elementText17(p).split(/[\n\r\u000b]/);
+      for (var i = 0; i < segments.length; i++) {
+        if (lineRe.test(segments[i])) { seg = segments[i]; para = p; break; }
+      }
+    }
+    hit = dash.body.findText('(?i)cycle\\s*:', hit);
   }
   if (!para) return null;
 
-  // A paragraph may hold several Dashboard lines joined by soft returns.
-  var segments = elementText17(para).split(/[\n\r\u000b]/);
-  var seg = '';
-  for (var i = 0; i < segments.length; i++) {
-    if (/design\s*cycle/i.test(segments[i])) { seg = segments[i]; break; }
-  }
-  var value = seg.replace(/^.*?design\s*cycle\s*:?\s*/i, '').trim();
+  var value = seg.replace(/^\s*(?:design\s*)?cycle\s*:\s*/i, '').trim();
   if (value) return value;
 
   // Value not on the same line: try the next table cell, then the next
@@ -965,7 +972,7 @@ function buildCycleInstances17(events) {
 }
 
 /**
- * Chooses the cycle instance the Design Cycle line refers to.
+ * Chooses the cycle instance the Cycle line refers to.
  * @returns {{instance:?Object, message?:string, note?:string}}
  */
 function pickInstance17(parsed, instances, today) {
@@ -990,7 +997,7 @@ function pickInstance17(parsed, instances, today) {
       .filter(Boolean).join(' ');
     return { instance: null, message:
       'The calendar has no "' + what + '" in the 13 months around today. ' +
-      'Check the Design Cycle line on the Dashboard.' };
+      'Check the Cycle line on the Dashboard.' };
   }
 
   // A date was given: it must line up with a Week 1.
@@ -1001,7 +1008,7 @@ function pickInstance17(parsed, instances, today) {
     if (dateHits.length === 1) {
       return { instance: dateHits[0],
                note: parsed.term && parsed.cycle ? '' :
-                 'Matched by the start date on the Design Cycle line.' };
+                 'Matched by the start date on the Cycle line.' };
     }
     // Same cycle in different years (a date written without a year, like
     // "August 31", fits every Fall Cycle 1). Take the one nearest today.
@@ -1014,7 +1021,7 @@ function pickInstance17(parsed, instances, today) {
       });
       return { instance: dateHits[0],
                note: (parsed.date.year || (parsed.term && parsed.cycle)) ? '' :
-        'The date on the Design Cycle line has no year, so I used the ' +
+        'The date on the Cycle line has no year, so I used the ' +
         dateHits[0].term + ' Cycle ' + dateHits[0].cycle + ' closest to today (starts ' +
         shortDate17(dateHits[0].start) + '). Add the year if that\'s wrong.' };
     }
@@ -1027,14 +1034,14 @@ function pickInstance17(parsed, instances, today) {
     // No hit. If the term and cycle were both given, the date disagrees.
     if (parsed.term && parsed.cycle) {
       return { instance: null, message:
-        'The Design Cycle line says ' + parsed.term + ' Cycle ' + parsed.cycle +
+        'The Cycle line says ' + parsed.term + ' Cycle ' + parsed.cycle +
         ', but its date (' + parsed.date.month + '/' + parsed.date.day +
         ') isn\'t when that cycle starts on the calendar. Calendar start ' +
         'date(s): ' + pool.map(label).join('; ') +
         '. Fix whichever part is wrong and run this again.' };
     }
     return { instance: null, message:
-      'The date on the Design Cycle line (' + parsed.date.month + '/' +
+      'The date on the Cycle line (' + parsed.date.month + '/' +
       parsed.date.day + ') doesn\'t match the start of any cycle on the ' +
       'calendar. Add the term and cycle number (for example "Fall Cycle 1").' };
   }
@@ -1043,9 +1050,9 @@ function pickInstance17(parsed, instances, today) {
   // matching cycle is running.
   if (!parsed.cycle) {
     return { instance: null, message: (parsed.term || parsed.termAmbiguous)
-      ? 'The Design Cycle line names a term but not which cycle. Add the ' +
+      ? 'The Cycle line names a term but not which cycle. Add the ' +
         'cycle number (for example "Fall Cycle 1") or the start date.'
-      : 'The Design Cycle line doesn\'t say which cycle this is. Add the ' +
+      : 'The Cycle line doesn\'t say which cycle this is. Add the ' +
         'term and cycle (for example "Fall Cycle 1") or the start date.' };
   }
   var running = pool.filter(function (i) {
@@ -1072,12 +1079,12 @@ function pickInstance17(parsed, instances, today) {
           parsed.cycle + ' near today. Write "Sp" or "Su" (for example ' +
           '"Sp' + parsed.cycle + '") or add the start date.'
         : null) ||
-      'The Design Cycle line doesn\'t say the term, and more than one ' +
+      'The Cycle line doesn\'t say the term, and more than one ' +
       'term has a Cycle ' + parsed.cycle + ' near today. Add the term ' +
       '(for example "Fall Cycle ' + parsed.cycle + '") or the start date.' };
   }
   return { instance: pool[0], note:
-    'No date was on the Design Cycle line, so I used the ' + pool[0].term +
+    'No date was on the Cycle line, so I used the ' + pool[0].term +
     ' Cycle ' + pool[0].cycle + ' closest to today. Add the start date to ' +
     'the line if that\'s the wrong year.' };
 }

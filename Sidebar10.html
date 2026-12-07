@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar10.html | Last updated on 2026-12-08 at 01:40 MST
+<!-- Blueprint Tools — Sidebar10.html | Last updated on 2026-12-08 at 01:50 MST
 
      UI for "Project Setup Assistant" (Code10.gs). Built to
      docs/dev-handoff/mockups/LinkDocs.png. Flow: fill in section 1, press
@@ -117,6 +117,11 @@
 </details>
 
 <hr>
+<p class="sec">5. Dashboard details</p>
+<p class="intro" style="margin:0 0 6px">From this course’s row in the Multi-Semester List, with cycle dates from the Course Design &amp; Development Schedule calendar. Only empty lines are ticked; nothing changes until you press Apply.</p>
+<div id="dd"><p class="m sh">Press “Preview all changes” to look up this course in the Multi-Semester List.</p></div>
+
+<hr>
 <div class="note" id="summary" aria-live="polite">Press “Preview all changes” first.</div>
 <div id="err" class="err" hidden role="alert"></div>
 <div id="spin" class="spin">Working…</div>
@@ -127,6 +132,7 @@
 
 <script>
 var INIT = null, PV = null, dirty = true;
+var DD = null, ddPick = '';   // section 5: Multi-Semester List rows and the chosen one
 var slotState = {};   // key -> {fileId, url, skip}
 var catResult = null; // last catalog lookup (see fetchCatalogCourse10 in Code10.gs)
 
@@ -331,7 +337,61 @@ function doPreview() {
   showErr(''); $('result').innerHTML = ''; busy(true);
   google.script.run.withSuccessHandler(function (p) {
     busy(false); PV = p; dirty = false; renderPreview(); $('applyBtn').disabled = false; updateSummary();
+    loadDetails('');
   }).withFailureHandler(function (e) { busy(false); showErr(e && e.message || String(e)); }).previewLinkDocs10(collectState());
+}
+
+// ── 5. Dashboard details ──
+function loadDetails(sheetUrl) {
+  DD = null; ddPick = '';
+  $('dd').innerHTML = '<p class="m sh">Reading the Multi-Semester List…</p>';
+  var id = identity();
+  google.script.run.withSuccessHandler(function (r) {
+    DD = r; ddPick = r.pick || ''; renderDetails(); updateSummary();
+  }).withFailureHandler(function (e) {
+    $('dd').innerHTML = '<p class="m no">Couldn’t read the Multi-Semester List. ' + esc(e && e.message || e) + '</p>';
+  }).getDashboardDetails18({ dept: id.dept, number: id.number, sheetUrl: sheetUrl || '' });
+}
+function renderDetails() {
+  var r = DD, h = '';
+  if (!r.ok) {
+    h = '<p class="m ' + (r.needLink ? 'no' : 'sh') + '">' + esc(r.message) + '</p>';
+    if (r.needLink) h += '<label class="lbl" for="mslUrl">Link to the Multi-Semester List (or a copy)</label>' +
+      '<input class="inp" id="mslUrl" type="text" placeholder="https://docs.google.com/spreadsheets/d/…">' +
+      '<button type="button" class="btn2" id="mslGo" style="margin-top:6px">Use this list</button>';
+    $('dd').innerHTML = h;
+    if ($('mslGo')) $('mslGo').addEventListener('click', function () { loadDetails($('mslUrl').value); });
+    return;
+  }
+  var row = r.rows.filter(function (x) { return x.key === ddPick; })[0] || r.rows[0];
+  if (r.rows.length > 1) {
+    h += '<label class="lbl" for="ddRow">' + r.rows.length + ' rows match this course. Which one?</label><select class="sel" id="ddRow">' +
+      r.rows.map(function (x) { return '<option value="' + esc(x.key) + '"' + (x.key === row.key ? ' selected' : '') + '>' + esc(x.label) + (x.warn ? ' (' + esc(x.warn) + ')' : '') + '</option>'; }).join('') + '</select>';
+  } else {
+    h += '<p class="m sh">Found in the ' + esc(r.listName) + ': ' + esc(row.label) + '</p>';
+  }
+  if (row.warn) h += '<p class="m sg">This row is ' + esc(row.warn) + '. Check it’s the right one.</p>';
+  if (r.message) h += '<p class="m sg">' + esc(r.message) + '</p>';
+  row.fields.forEach(function (f) {
+    var can = f.status === 'add' || f.status === 'replace';
+    var body;
+    if (f.status === 'same') body = '<span class="dim">Already says ' + esc(f.current) + '. No change.</span>';
+    else if (f.status === 'none') body = '<span class="dim">Nothing to fill.</span>';
+    else body = (f.current && f.current !== '--' ? '<del>' + esc(f.current) + '</del><br>→ ' : '') + '<ins>' + esc(f.proposed) + '</ins>';
+    h += '<div class="doc"><label class="ch"><input type="checkbox" data-dd="' + f.key + '"' + (f.status === 'add' ? ' checked' : '') + (can ? '' : ' disabled') + '>' +
+      '<span><b' + (can ? '' : ' class="dim"') + '>' + esc(f.label) + '</b></span></label>' +
+      '<p class="chg">' + body + (f.note ? '<br><span class="m ' + (f.status === 'replace' ? 'sg' : 'sh') + '">' + esc(f.note) + '</span>' : '') + '</p></div>';
+  });
+  $('dd').innerHTML = h;
+  if ($('ddRow')) $('ddRow').addEventListener('change', function () { ddPick = this.value; renderDetails(); updateSummary(); });
+  document.querySelectorAll('[data-dd]').forEach(function (cb) { cb.addEventListener('change', updateSummary); });
+}
+function ddState() {
+  if (!DD || !DD.ok) return null;
+  var fields = [];
+  document.querySelectorAll('[data-dd]').forEach(function (cb) { if (cb.checked && !cb.disabled) fields.push(cb.getAttribute('data-dd')); });
+  var id = identity();
+  return { dept: id.dept, number: id.number, rowKey: ddPick || DD.pick, fields: fields };
 }
 
 function renderPreview() {
@@ -422,18 +482,31 @@ function updateSummary() {
   PV.links.forEach(function (l) { if (l.status === 'add' || (rep && l.status === 'replace')) links++; });
   if ($('devOn').checked) PV.devLinks.forEach(function (l) { if (l.status === 'add' || (rep && l.status === 'replace')) links++; });
   if ($('schedOn').checked) (PV.schedLinks || []).forEach(function (l) { if (l.status === 'add' || (rep && l.status === 'replace')) links++; });
-  $('summary').textContent = 'Ready to change ' + docs + ' document' + (docs === 1 ? '' : 's') + ', add ' + cat + ' catalog description' + (cat === 1 ? '' : 's') + ', and add ' + links + ' link' + (links === 1 ? '' : 's') + '.';
+  var dd = ddState(), nd = dd ? dd.fields.length : 0;
+  $('summary').textContent = 'Ready to change ' + docs + ' document' + (docs === 1 ? '' : 's') + ', add ' + cat + ' catalog description' + (cat === 1 ? '' : 's') + ', add ' + links + ' link' + (links === 1 ? '' : 's') + ', and fill ' + nd + ' Dashboard line' + (nd === 1 ? '' : 's') + '.';
 }
 
 function doApply() {
   if (dirty) return;
   showErr(''); busy(true);
-  google.script.run.withSuccessHandler(function (r) {
+  var dd = ddState();
+  var finish = function (r) {
     busy(false);
     $('result').innerHTML = '<p class="sec">Done</p>' + r.report.map(function (x) { return '<p class="m ' + (x.ok ? 'ok' : 'no') + '">' + (x.ok ? '✓ ' : '✗ ') + esc(x.text) + '</p>'; }).join('') +
       '<p class="m sh" style="margin-top:6px">Press “Preview all changes” to check the result.</p>';
     dirty = true; $('applyBtn').disabled = true; $('summary').textContent = 'Applied. Preview again to re-check.';
-  }).withFailureHandler(function (e) { busy(false); $('applyBtn').disabled = false; showErr(e && e.message || String(e)); }).applyLinkDocs10(collectState());
+  };
+  var fail = function (e) { busy(false); $('applyBtn').disabled = false; showErr(e && e.message || String(e)); };
+  // Dashboard details go last: they are written through the Docs API, which
+  // must see the titles and links the first call has just saved.
+  google.script.run.withSuccessHandler(function (r) {
+    if (!dd || !dd.fields.length) { finish(r); return; }
+    google.script.run.withSuccessHandler(function (r2) {
+      r.report = r.report.concat(r2.report); finish(r);
+    }).withFailureHandler(function (e) {
+      r.report.push({ ok: false, text: 'Dashboard details: ' + (e && e.message || e) }); finish(r);
+    }).applyDashboardDetails18(dd);
+  }).withFailureHandler(fail).applyLinkDocs10(collectState());
 }
 </script>
 </body>
