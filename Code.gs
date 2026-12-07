@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-07 at 22:36 MST
+ * Last updated on 2026-12-08 at 00:30 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-07 22:36';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -175,6 +175,22 @@ function processBlueprint(params) {
   const requested = Number(params.numModules);
   if (!Number.isInteger(requested) || requested < 1 || requested > MAX_MODULES)
     throw new Error(`Number of modules must be a whole number from 1 to ${MAX_MODULES}.`);
+  // Deleting modules removes everything in them, so a lower number than the
+  // Development tab has now needs the sidebar's confirmation, which names
+  // that count. A stale confirmation (the tab changed since the sidebar
+  // asked) or a direct call without one stops here, before anything changes.
+  // Checked before prepareDevTabForEdit_ so nothing has been touched yet;
+  // module headings are plain text, so the chips do not affect the count.
+  {
+    const dev = collectTabs(DocumentApp.getActiveDocument())
+      .find(t => /\bdevelopment\b/i.test(t.title));
+    const now = dev ? countExistingModules(dev.body) : 0;
+    if (requested < now && Number(params.confirmModulesNow) !== now) {
+      throw new Error(`The Development tab has ${now} modules. Running with ${requested} would ` +
+        `delete Modules ${requested + 1}–${now} and everything in them. Nothing was changed. ` +
+        `Click Run Again, then confirm when asked, or enter ${now} or more.`);
+    }
+  }
   // Turns the Development tab's tool and icon smart chips back into text so
   // this run can see them (Code16.gs). applySmartChips_ at the end turns
   // them back into chips.
@@ -214,7 +230,8 @@ function processBlueprint(params) {
   if (activities.length === 0)
     throw new Error('No activities found in the course pattern table.');
   const stats      = { created: 0, deleted: 0, filled: 0, tools: 0, slotsDeleted: 0,
-                       headers: 0, headersRemoved: 0, textHeaders: 0, textHeaderNames: [] };
+                       headers: 0, headersRemoved: 0, textHeaders: 0, textHeaderNames: [],
+                       headerSlotsRemoved: 0, headerSlotsKept: [], slotsKept: [] };
   const numModules = requested;
   const existing   = countExistingModules(devTab.body);
   for (let m = existing; m > numModules; m--) {
@@ -387,7 +404,12 @@ function readDueDayCell_(text, name, activities) {
 function scanCoursePatternTools() {
   const base = { unrecognized: [], toolOptions: CANVAS_TOOL_OPTIONS, leaveUnchanged: TOOL_LEAVE_UNCHANGED };
   const doc  = DocumentApp.getActiveDocument();
-  const designTab = collectTabs(doc).find(t => /\bdesign\b/i.test(t.title));
+  const tabs = collectTabs(doc);
+  // How many modules the Development tab has now, so the sidebar can start the
+  // module count there and ask before a lower number deletes modules.
+  const devTab = tabs.find(t => /\bdevelopment\b/i.test(t.title));
+  if (devTab) base.existingModules = countExistingModules(devTab.body);
+  const designTab = tabs.find(t => /\bdesign\b/i.test(t.title));
   if (!designTab) {
     // Non-fatal: the sidebar still opens and Run reports the missing tab.
     base.error = 'Could not find a "Design" tab in this document.';
@@ -495,6 +517,12 @@ function getDueDayGroups(activities) {
     groups.push({ day, startIndex: i });
   }
   return groups;
+}
+// The Development tab's module count, for the sidebar (null with no such tab).
+function countDevModules() {
+  const dev = collectTabs(DocumentApp.getActiveDocument())
+    .find(t => /\bdevelopment\b/i.test(t.title));
+  return dev ? countExistingModules(dev.body) : null;
 }
 // ── COUNT EXISTING MODULES ────────────────────────────────────────
 function countExistingModules(body) {
@@ -617,15 +645,43 @@ function deleteModule(body, modNum) {
 function processModule(body, modNum, activities, params, stats, isNewModule) {
   const slots     = getSlotsInModule(body, modNum);
   const slotParas = [];
-  for (const { slotNum, para } of slots) {
-    if (slotNum <= activities.length) {
-      fillSlot(body, para, modNum, slotNum, activities[slotNum - 1], params, stats, isNewModule);
+  // A Blueprint built before 2026-12-07 has an activity slot for each merged
+  // "Module #.1: [Title]" row, because those rows used to count as
+  // activities. They are text headers now and take no slot. Filling slots by
+  // position with that old slot still in place would put every activity's
+  // directions under the NEXT activity's title. So the old header slot is
+  // taken out of the count first: deleted when it holds only placeholders,
+  // otherwise left exactly as it is and listed in the summary.
+  const headerKeys = textHeaderSlotKeys_(activities, modNum);
+  const live = [];
+  for (const s of slots) {
+    if (headerKeys.has(slotTitleKey_(s.para.getText()))) {
+      if (slotHasDesignerContent_(body, s.para)) {
+        stats.headerSlotsKept.push(`Module ${modNum}: "${s.para.getText().trim()}"`);
+      } else {
+        removeSlot(body, s.para);
+        stats.headerSlotsRemoved++;
+      }
+      continue;
+    }
+    live.push(s.para);
+  }
+  for (let i = 0; i < live.length; i++) {
+    const para = live[i];
+    if (i < activities.length) {
+      fillSlot(body, para, modNum, i + 1, activities[i], params, stats, isNewModule);
       slotParas.push(para);
+    } else if (slotHasDesignerContent_(body, para)) {
+      // A slot past the end of the pattern table that someone has written in
+      // is never deleted silently. It stays; the summary names it.
+      stats.slotsKept.push(`Module ${modNum}: "${para.getText().trim()}"`);
     } else {
       removeSlot(body, para);
       stats.slotsDeleted++;
     }
   }
+  slots.length = live.length;   // getIndexAfterSlots below counts only real slots
+  for (let i = 0; i < live.length; i++) slots[i] = { slotNum: i + 1, para: live[i] };
   if (activities.length > slots.length) {
     let idx = getIndexAfterSlots(body, modNum, slots);
     for (let s = slots.length + 1; s <= activities.length; s++) {
@@ -811,10 +867,13 @@ function setNearbyTool(body, headingPara, toolValue) {
       // The text after the name — only when it is one of this suite's own
       // forms. Hand-written wording after the name is left exactly as it is.
       // Done before the name so the name's offsets still hold.
-      if (parsed.standard && parsed.rest !== want) {
-        const restStart = parsed.start + parsed.name.length;
-        if (parsed.rest.length > 0) t.deleteText(restStart, restStart + parsed.rest.length - 1);
-        if (want) insertTextAt_(t, restStart, want);
+      // toolRestEdit_ (Code16.gs) changes only the separator when the
+      // "Link to settings tab" words stay, so a link on them is kept.
+      const fix = parsed.standard ? toolRestEdit_(parsed.rest, want) : null;
+      if (fix) {
+        const from = parsed.start + parsed.name.length + fix.from;
+        if (fix.to > fix.from) t.deleteText(from, from + (fix.to - fix.from) - 1);
+        if (fix.text) insertTextAt_(t, from, fix.text);
       }
       if (parsed.name !== toolValue) {
         // Insert the new name after the old one, then remove the old one, so
@@ -854,6 +913,51 @@ function setNearbyEstimate(body, headingPara, time, timeInTitle) {
       return;
     }
   }
+}
+// ── SLOT HELPERS ──────────────────────────────────────────────────
+// A slot title compared by its words alone: no "1.03 " numbering in front, no
+// "(30 min)" time after, any case.
+function slotTitleKey_(text) {
+  return String(text || '').replace(/^\s*\d+\.\d+\s+/, '').replace(/\s*\([^()]*\)\s*$/, '')
+    .replace(/\s+/g, ' ').trim().toLowerCase();
+}
+// Slot-title keys of the pattern table's text-header rows, as an older run
+// would have titled their slot: the name as written, and with "#" as the
+// module number.
+function textHeaderSlotKeys_(activities, modNum) {
+  const keys = new Set();
+  const names = (activities.unplacedHeaders || []).slice();
+  for (const a of activities) Array.prototype.push.apply(names, a.textHeaders || []);
+  for (const n of names) {
+    keys.add(slotTitleKey_(n));
+    keys.add(slotTitleKey_(n.replace(/#/g, String(modNum))));
+  }
+  keys.delete('');
+  return keys;
+}
+// True when anything under a slot's title is more than what this tool or the
+// template puts there: the "Estimated time" line, the tool line and
+// "Directions go here…". Covers the same lines removeSlot would delete.
+function slotHasDesignerContent_(body, headingPara) {
+  const H2 = DocumentApp.ParagraphHeading.HEADING2;
+  const H3 = DocumentApp.ParagraphHeading.HEADING3;
+  const H4 = DocumentApp.ParagraphHeading.HEADING4;
+  const start = body.getChildIndex(headingPara);
+  if (start < 0) return true;   // cannot see it: treat as written in
+  const n = body.getNumChildren();
+  for (let i = start + 1; i < n; i++) {
+    const child = body.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.PARAGRAPH) break;
+    const para = child.asParagraph();
+    const h    = para.getHeading();
+    if (h === H4 || h === H3 || h === H2) break;
+    const t = para.getText().trim();
+    if (!t || /^Estimated time\b/i.test(t) || parseToolLineText_(t) ||
+        t === 'Directions go here…' || t === 'Directions go here...' ||
+        /^(\[[A-Za-z][A-Za-z ]*? Icon\]\s*)+$/.test(t)) continue;
+    return true;
+  }
+  return false;
 }
 // ── REMOVE EXTRA SLOT ─────────────────────────────────────────────
 // FIX: Use body.getChildIndex() instead of paras.indexOf()
@@ -1056,7 +1160,7 @@ function placeDueHeaders(body, slotParas, activities, params, stats, modNum) {
   // with it, then the activity. "#" in a text header is the module number.
   const dueAt = {};
   for (const g of getDueDayGroups(activities)) dueAt[g.startIndex] = g.day;
-  const targets = [];
+  let targets = [];
   for (let i = 0; i < activities.length && i < slotParas.length; i++) {
     for (const name of (activities[i].textHeaders || [])) {
       const label = modNum ? name.replace(/#/g, String(modNum)) : name;
@@ -1067,6 +1171,23 @@ function placeDueHeaders(body, slotParas, activities, params, stats, modNum) {
   // The gate. Also covers a module with fewer slots than the pattern expects:
   // no slot to hang a header on means nothing lands here, so nothing is cleared.
   if (targets.length === 0) return 0;
+  const span = getModuleSpan(body, slotParas);
+  // A text header from a row like "Module #.1: [Title]" is a placeholder the
+  // designer fills in. Once its Heading 3 reads "Module 3.1: Photosynthesis",
+  // it no longer matches by name, so it is matched by the words before the
+  // colon instead, and left exactly as the designer wrote it (choice and all).
+  // Building a fresh "[Title]" header above it every run was the bug.
+  const skippedLabels = [];
+  if (span) {
+    const written = writtenTextHeaders_(body, span, targets);
+    if (written.size > 0) {
+      targets = targets.filter(t => !(t.kind === 'text' && written.has(t.label.toLowerCase())));
+      written.forEach(function (name, label) {
+        skippedLabels.push(label);
+        if (stats.textHeaderNames.indexOf(name) === -1) stats.textHeaderNames.push(name);
+      });
+    }
+  }
   const hasDue    = targets.some(t => t.kind === 'due');
   const textNames = new Set(targets.filter(t => t.kind === 'text').map(t => t.label.toLowerCase()));
   // Collect the old markers, INSERT the replacements, and only then remove what
@@ -1074,8 +1195,11 @@ function placeDueHeaders(body, slotParas, activities, params, stats, modNum) {
   // persists as it goes, so a run that dies mid-loop after clearing but before
   // inserting would leave a module stripped with nothing put back. This
   // ordering makes the worst case a duplicate instead, which re-running fixes.
-  const span     = getModuleSpan(body, slotParas);
-  const oldMarks = span ? collectDueMarkers(body, span, hasDue, textNames) : [];
+  // An unfilled "[Title]" copy left beside a filled-in header (an earlier run
+  // added it) is collected too, and not put back.
+  const removeNames = new Set(textNames);
+  skippedLabels.forEach(function (l) { removeNames.add(l); });
+  const oldMarks = span ? collectDueMarkers(body, span, hasDue, removeNames) : [];
   // A designer may already have picked "Do not build in Canvas" (or another
   // choice) in a header an earlier run made. When the sidebar leaves the choice
   // to each header, that pick is carried over to the new header instead of
@@ -1146,6 +1270,41 @@ function placeDueHeaders(body, slotParas, activities, params, stats, modNum) {
   stats.headersRemoved += removeDueMarkers(oldMarks);
   stats.headers += dueCount;
   return dueCount;
+}
+// "Module 3.1:" from a text-header row like "Module 3.1: [Title]" (lower case,
+// spaces tidied), or null when the row has no "label: [placeholder]" shape.
+function textHeaderPrefix_(label) {
+  const m = /^\s*([^:\[\]]{1,60}:)\s*\[[^\]]*\]/.exec(String(label || ''));
+  return m ? m[1].replace(/\s+/g, ' ').trim().toLowerCase() : null;
+}
+// Text headers in a module span that a designer has already filled in: a
+// Heading 3 starting with a text target's "Module 3.1:" words but no longer
+// its exact placeholder name. Returns a Map of target label (lower case) →
+// the heading's own name (lower case), so the caller can skip that target
+// and still border the heading.
+function writtenTextHeaders_(body, span, targets) {
+  const H3 = DocumentApp.ParagraphHeading.HEADING3;
+  const byPrefix = {};
+  for (const t of targets) {
+    if (t.kind !== 'text') continue;
+    const p = textHeaderPrefix_(t.label);
+    if (p) byPrefix[p] = t.label.toLowerCase();
+  }
+  const found = new Map();
+  if (Object.keys(byPrefix).length === 0) return found;
+  for (let i = span.start; i < span.end; i++) {
+    const child = body.getChild(i);
+    if (child.getType() !== DocumentApp.ElementType.PARAGRAPH) continue;
+    const para = child.asParagraph();
+    if (para.getHeading() !== H3) continue;
+    // `own` is spelled exactly as borderDueHeaders_ will read it back.
+    const own  = textHeaderName_(para.getText()).toLowerCase();
+    const name = own.replace(/\s+/g, ' ');
+    for (const p in byPrefix) {
+      if (name !== byPrefix[p] && name.indexOf(p) === 0) found.set(byPrefix[p], own);
+    }
+  }
+  return found;
 }
 // The name part of a text-header Heading 3: the text before the two tabs and
 // the Canvas choice. "Readings and Multimedia\t\tText Header in Canvas" →
@@ -1367,6 +1526,15 @@ function buildSummary(stats, params, activities, numModules) {
         : 'Activity titles: left unchanged'),
     doTools  ? `Tools assigned: ${stats.tools}`  : 'Canvas tools: left unchanged',
     stats.slotsDeleted > 0 ? `Extra slots removed: ${stats.slotsDeleted}`   : null,
+    stats.headerSlotsRemoved > 0
+      ? `Old empty slot(s) for text-header rows removed: ${stats.headerSlotsRemoved}` : null,
+    stats.headerSlotsKept.length > 0
+      ? '⚠ Old slot(s) for a text-header row kept because they have writing in them: ' +
+        stats.headerSlotsKept.join('; ') +
+        '\n   That row is now a text header. Move the writing where it belongs, then delete the slot.' : null,
+    stats.slotsKept.length > 0
+      ? '⚠ Extra slot(s) kept because they have writing in them: ' + stats.slotsKept.join('; ') +
+        '\n   The Course Pattern Table has fewer activities than this module. Delete these by hand if they are not needed.' : null,
     doDue ? `Due-day headers inserted: ${stats.headers}` : 'Due-day headers: left unchanged',
     (doDue && stats.textHeaders > 0) ? `Text headers inserted: ${stats.textHeaders}` : null,
     (doDue && stats.headersRemoved > 0)

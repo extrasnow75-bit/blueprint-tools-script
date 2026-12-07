@@ -13,7 +13,7 @@
 // adds the sources by hand; this tool tells them exactly which ones.
 // Read-only: it changes nothing in Drive or in the Blueprint.
 // ------------------------------------------------------------
-// Last updated on 2026-12-07 at 22:36 MST
+// Last updated on 2026-12-08 at 00:30 MST
 // ------------------------------------------------------------
 //
 // WHERE THE SOURCES COME FROM
@@ -68,7 +68,7 @@
 // ============================================================
 
 // Course Design and Development Schedule (shared Boise State calendar).
-var BP_VER_Code17 = '2026-12-07 22:36';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code17 = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var CDD_CALENDAR_ID_17 =
   'boisestate.edu_cl32njs703rfu5grpft5n4l5d4@group.calendar.google.com';
@@ -938,15 +938,18 @@ function buildCycleInstances17(events) {
     list.forEach(function (w) {
       var gap = cur ? (w.start - cur.end) / DAY_MS_17 : 0;
       var prevWeek = cur ? cur.weeks[cur.weeks.length - 1].week : 0;
+      // A second copy of a week this instance already has (a re-posted
+      // event) is skipped. Checked BEFORE the restart test below: a repeated
+      // Week 3 would otherwise read as the count restarting and split one
+      // cycle into two.
+      if (cur && gap <= 60 && cur.weeks.some(function (x) { return x.week === w.week; })) return;
       // New instance when the week count restarts or there is a long gap
       // (the same term/cycle a year later).
-      if (!cur || w.week <= prevWeek || gap > 60) {
+      if (!cur || w.week < prevWeek || gap > 60) {
         cur = { term: w.term, cycle: w.cycle, start: w.start, end: w.end,
                 weeks: [] };
         instances.push(cur);
       }
-      // Skip duplicate copies of the same week (e.g. a re-posted event).
-      if (prevWeek === w.week && cur.weeks.length) return;
       cur.weeks.push({ week: w.week, phase: w.phase,
                        start: w.start, end: w.end });
       if (w.end > cur.end) cur.end = w.end;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar.html | Last updated on 2026-12-07 at 17:51 MST -->
+<!-- Blueprint Tools — Sidebar.html | Last updated on 2026-12-08 at 00:30 MST -->
 <html lang="en">
 <head>
   <base target="_top">
@@ -160,6 +160,8 @@
       line-height: 1.4;
       margin: 4px 0 0;
     }
+    /* The module count the Development tab has now (neutral, not a warning). */
+    .mod-now { font-size: 11px; color: #555; line-height: 1.4; margin: 4px 0 0; }
     select:disabled { background: #eee; color: #666; cursor: not-allowed; }
     .run-btn:disabled { background: #9aa5bd; cursor: not-allowed; }
     .warn-note {
@@ -214,7 +216,9 @@
   <h2 class="sec-head">Questions about Blueprint setup</h2>
 
   <label for="numModules">How many modules will this course contain?</label>
-  <input type="number" id="numModules" min="1" max="52" placeholder="e.g. 15">
+  <input type="number" id="numModules" min="1" max="52" placeholder="e.g. 15"
+         aria-describedby="numModules-now">
+  <p id="numModules-now" class="mod-now" style="display:none;"></p>
   <label for="numbered">Should Activity Titles be numbered?</label>
   <select id="numbered" aria-describedby="numbered-off">
     <option value="yes">Yes</option>
@@ -334,6 +338,18 @@
 </div>
 <script>
   let timer, startTime, lastNumModules;
+  // Modules in the Development tab now (from the on-load scan), or null.
+  let existingModules = null;
+  function showExistingModules(n) {
+    existingModules = (typeof n === 'number') ? n : null;
+    var input = document.getElementById('numModules');
+    var note  = document.getElementById('numModules-now');
+    if (existingModules === null || existingModules < 1) { note.style.display = 'none'; return; }
+    if (!input.value) input.value = existingModules;
+    note.textContent = 'This blueprint has ' + existingModules + ' module' +
+      (existingModules === 1 ? '' : 's') + ' now. A lower number deletes the modules past it.';
+    note.style.display = 'block';
+  }
   // _v2: the stored per-module figure used to absorb the whole run time. Now
   // that the run has a fixed part (below), an old figure would over-estimate,
   // so start the learning again under a new key.
@@ -420,6 +436,7 @@
   });
   function buildToolFix(data) {
     if (!data) return;
+    showExistingModules(data.existingModules);
     // The scan reports its own failures (e.g. no Design tab) in data.error.
     // Surface it — returning early here is why it used to vanish silently,
     // and withFailureHandler only reaches the console, which a sidebar hides.
@@ -522,6 +539,20 @@
       return;
     }
     document.getElementById('form-error').style.display = 'none';
+    // Fewer modules than the tab has now deletes the rest, with everything in
+    // them. Say exactly which ones and ask first.
+    let confirmModulesNow = null;
+    if (existingModules !== null && n < existingModules) {
+      const which = (n + 1 === existingModules) ? 'Module ' + existingModules
+                  : 'Modules ' + (n + 1) + '–' + existingModules;
+      if (!confirm('This blueprint has ' + existingModules + ' modules. Running with ' + n +
+                   ' deletes ' + which + ' and everything in them from the Development tab. ' +
+                   'Only Version history can bring them back.\n\nDelete them?')) {
+        document.getElementById('numModules').focus();
+        return;
+      }
+      confirmModulesNow = existingModules;
+    }
     const doTitles = document.getElementById('cz-titles').checked;
     const doTools  = document.getElementById('cz-tools').checked;
     const doTimes  = document.getElementById('cz-times').checked;
@@ -537,7 +568,8 @@
       canvasOption:  document.getElementById('canvasOption').value,
       // Skipped entirely when tools are off, so a stale mapping cannot ride
       // along on a run that is not supposed to touch the tool lines.
-      toolOverrides: doTools ? collectToolOverrides() : {}
+      toolOverrides: doTools ? collectToolOverrides() : {},
+      confirmModulesNow: confirmModulesNow
     };
     document.getElementById('form').style.display     = 'none';
     document.getElementById('progress').style.display = 'block';
@@ -584,6 +616,10 @@
     document.getElementById('result').style.display = 'none';
     document.getElementById('form').style.display   = 'block';
     syncCustomize();
+    // The module count may have changed (this run, or by hand); refresh it.
+    document.getElementById('numModules').value = '';
+    google.script.run.withSuccessHandler(showExistingModules)
+      .withFailureHandler(function () {}).countDevModules();
     // Move focus back into the form — the Run button was inside the now-hidden
     // result view, so without this keyboard/SR focus falls to <body>.
     document.getElementById('numModules').focus();

@@ -7,7 +7,7 @@
 // links each activity's tool line to its new tab. Filling the tabs in stays
 // manual.
 // ------------------------------------------------------------
-// Last updated on 2026-12-07 at 18:33 MST
+// Last updated on 2026-12-08 at 00:30 MST
 // ------------------------------------------------------------
 //
 // NAMES AND LINKS follow the Canvas Extractor's linked extraction
@@ -63,7 +63,7 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-var BP_VER_Code12 = '2026-12-07 18:33';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code12 = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var MAX_TAB_NAME_12 = 100;          // Google's limit, letters included
 var TAB_NAME_LIMIT_12 = 60;         // the extractor's limit, letters not included
@@ -260,7 +260,21 @@ function applyDraft12(state) {
  * Re-scans the tab, so a blueprint edited since the preview is caught.
  */
 function linkActivities12_(state, toLink, out) {
-  var doc = DocumentApp.getActiveDocument();
+  // Turn the tab's smart chips into text first and back into chips after, as
+  // every tool that edits the Development tab does (Code16.gs), so the text
+  // offsets below are the real ones and no chip is lost.
+  var doc = prepareDevTabForEdit_();
+  try {
+    linkActivitiesIn12_(doc, state, toLink, out);
+  } finally {
+    var docId = doc.getId();
+    doc.saveAndClose();
+    var note = applySmartChips_(docId, null);
+    if (note) out.problems.push(note);
+  }
+}
+
+function linkActivitiesIn12_(doc, state, toLink, out) {
   var byId = {};
   scanActivities11_(doc, state).forEach(function (m) {
     m.activities.forEach(function (a) { a.moduleLabel = m.label; byId[a.id] = a; });
@@ -278,7 +292,9 @@ function linkActivities12_(state, toLink, out) {
         var t = a._el, s0 = a._s;
         // Insert the new words after the old ones, then delete the old ones,
         // so anything else on the line keeps its place and formatting.
-        t.insertText(a._e + 1, L.words);
+        // insertTextAt_ (Code.gs): the words usually end the line, and
+        // insertText cannot insert at the very end of the text.
+        insertTextAt_(t, a._e + 1, L.words);
         t.deleteText(s0, a._e);
         var e0 = s0 + L.words.length - 1;
         t.setLinkUrl(s0, e0, L.url);

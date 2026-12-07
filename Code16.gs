@@ -2,7 +2,7 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  Code16.gs  |  Smart chips (shared by the tools that edit the Development tab)
  * ================================================================
- * Last updated on 2026-12-07 at 18:39 MST
+ * Last updated on 2026-12-08 at 00:30 MST
  * ================================================================
  *
  * NO SIDEBAR16.HTML. This file is not a menu item and has no sidebar of its
@@ -59,7 +59,7 @@
  * missing the text is left as it is and the run summary says so.
  */
 
-var BP_VER_Code16 = '2026-12-07 18:39';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code16 = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const CHIP_TOOL_LIST_TITLE = 'Tool/Page';
 const CHIP_ICON_LIST_TITLE = 'Icons';
@@ -180,6 +180,25 @@ function chipIsToolValue_(value) { return toolLineNames_().indexOf(value) !== -1
 /** What follows the tool name on its line: nothing for Page, the phrase for the rest. */
 function toolLineSuffix(tool) {
   return TOOLS_WITHOUT_SETTINGS_TAB.indexOf(tool) !== -1 ? '' : '; ' + SETTINGS_TAB_PHRASE;
+}
+
+/**
+ * The smallest change that brings the text after a tool name (`rest`, one of
+ * this suite's own forms) to `want`. Returns { from, to, text } as offsets into
+ * `rest` (replace [from, to) with text), or null when nothing needs changing.
+ *
+ * When both keep the "Link to settings tab" words, only the separator before
+ * them is replaced (" ⏺ " or " ⏺; " → "; "). The words stay as they are, so a
+ * link on them (Deploy Settings Tables adds one) is kept.
+ */
+function toolRestEdit_(rest, want) {
+  if (rest === want) return null;
+  const at = rest.toLowerCase().indexOf(SETTINGS_TAB_PHRASE.toLowerCase());
+  if (want && at !== -1) {
+    const sep = want.slice(0, want.length - SETTINGS_TAB_PHRASE.length);
+    return rest.slice(0, at) === sep ? null : { from: 0, to: at, text: sep };
+  }
+  return { from: 0, to: rest.length, text: want };
 }
 
 /**
@@ -602,10 +621,10 @@ function textToChips_(docId, devTabTitle) {
       result.toolLines++;
       // The text after the name, when it is one of our own forms.
       if (TOOL_STANDARD_REST_RE.test(rest)) {
-        const want = toolLineSuffix(toolName);
-        if (rest !== want) {
-          edits.push({ start: nameStart + nameLen, end: nameStart + nameLen + rest.length,
-                       text: want, style: chipToolStyle_(nameStyle) });
+        const fix = toolRestEdit_(rest, toolLineSuffix(toolName));
+        if (fix) {
+          edits.push({ start: nameStart + nameLen + fix.from, end: nameStart + nameLen + fix.to,
+                       text: fix.text, style: chipToolStyle_(nameStyle) });
           result.reworded++;
         }
       }

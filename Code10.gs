@@ -7,7 +7,7 @@
 // (department, number, name) into the title of each project document, and
 // (C) places the catalog description in the Design tab.
 // ------------------------------------------------------------
-// Last updated on 2026-11-06 at 00:24 MST
+// Last updated on 2026-12-08 at 00:30 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.1. Mockup: mockups/LinkDocs.png.
@@ -35,7 +35,7 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-var BP_VER_Code10 = '2026-11-06 00:24';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code10 = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var MIME_DOC_10    = 'application/vnd.google-apps.document';
 var MIME_SHEET_10  = 'application/vnd.google-apps.spreadsheet';
@@ -585,7 +585,7 @@ function titleEdit10_(text, id) {
  * old run's look), then the old run is deleted.
  */
 function swapRange10_(textEl, s, e, repl) {
-  if (repl) textEl.insertText(e + 1, repl);
+  if (repl) insertTextAt_(textEl, e + 1, repl);   // Code.gs: insertText cannot add at the very end
   textEl.deleteText(s, e);
 }
 

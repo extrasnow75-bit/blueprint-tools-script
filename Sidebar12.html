@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar12.html | Last updated on 2026-12-07 at 17:38 MST
+<!-- Blueprint Tools — Sidebar12.html | Last updated on 2026-12-08 at 00:30 MST
 
      UI for "Draft Settings Tables" (Code12.gs). Built to
      docs/dev-handoff/mockups/DraftTabs.png. Flow: find the settings table, pick
@@ -112,7 +112,8 @@
     <label class="chk"><input type="checkbox" id="linkBox" checked> <span><b>Link each activity to its new tab</b><br><span class="dim">“Link to settings tab” on the activity’s tool line becomes the tab’s name, such as “Module 1 Quiz Settings Tab”, as a blue link.</span></span></label>
     <label class="chk"><input type="checkbox" id="replaceBox"> <span>Replace links that are already there</span></label>
     <div class="note">Existing tabs are never changed. Only new tabs are added at the end, and no cell in them is edited: Points and Assignment Group keep the template’s “XX” for you and the faculty to decide. Filling the tabs in stays manual.</div>
-    <div class="note" id="summary" aria-live="polite"></div>
+    <!-- Not a live region: it changes on every keystroke in a name box. -->
+    <div class="note" id="summary"></div>
     <div id="spin" class="spin" hidden>Creating tabs…</div>
     <button class="btn" type="button" id="createBtn" disabled>Create tabs</button>
     <div id="result" aria-live="polite" style="margin-top:12px"></div>
@@ -229,36 +230,49 @@ function problemOf(i) {
   return '';
 }
 
+// Builds the rows. Ticking a box, typing a name or picking a template does NOT
+// call this: those update their row in place (updateRows), so keyboard focus
+// stays where the user is and a screen reader is not sent back to the top.
+// Only Show/Hide rebuilds, and it puts focus back on its own button.
 function render() {
   var h = '';
   rows.forEach(function (r, i) {
-    var bad = problemOf(i);
-    h += '<div class="rowx' + (bad ? ' bad' : '') + '"><div class="nm"><input type="checkbox" data-i="' + i + '" class="on"' + (r.on ? ' checked' : '') + (r.exists || r.noTemplate ? ' disabled' : '') + ' aria-label="Create this tab">' +
-      (prefixOf(r) ? '<span class="pfx" style="border-left-color:' + PFX_COLOR[prefixOf(r)] + '" aria-hidden="true">' + esc(prefixOf(r).replace(/ - $/, '')) + ' -</span>' : '') +
-      '<input class="inp nmi" data-i="' + i + '" type="text" maxlength="60" value="' + esc(r.name) + '" aria-label="Tab name' + (prefixOf(r) ? ' (after the letters ' + esc(prefixOf(r).replace(/ - $/, '')) + ')' : '') + '"></div>';
+    h += '<div class="rowx" data-i="' + i + '"><div class="nm"><input type="checkbox" data-i="' + i + '" class="on"' + (r.on ? ' checked' : '') + (r.exists || r.noTemplate ? ' disabled' : '') + '>' +
+      '<span class="pfx" aria-hidden="true" hidden></span>' +
+      '<input class="inp nmi" data-i="' + i + '" type="text" maxlength="60" value="' + esc(r.name) + '" aria-describedby="prob-' + i + '"></div>';
     if (r.custom) {
-      h += '<p class="m sh">Copy of <select class="sel tsel" data-i="' + i + '" style="width:auto;min-height:30px">' + templateOptions(r.templateGid) + '</select></p>';
+      h += '<p class="m sh"><label for="tsel-' + i + '">Copy of</label> <select class="sel tsel" id="tsel-' + i + '" data-i="' + i + '" style="width:auto;min-height:30px">' + templateOptions(r.templateGid) + '</select></p>';
     } else if (r.exists) {
       h += '<p class="m no">A tab with this name already exists, so it is left as it is.</p>';
     } else if (r.noTemplate) {
       h += '<p class="m no">No template tab found for ' + esc(r.tool) + '.</p>';
     } else {
-      h += '<p class="m sh">' + esc(r.templateName) + ' · used by ' + r.count + ' activit' + (r.count === 1 ? 'y' : 'ies') + ' · <button type="button" class="linkbtn show" data-i="' + i + '">' + (r.open ? 'Hide' : 'Show') + '</button></p>';
+      h += '<p class="m sh">' + esc(r.templateName) + ' · used by ' + r.count + ' activit' + (r.count === 1 ? 'y' : 'ies') + ' · <button type="button" class="linkbtn show" data-i="' + i + '" aria-expanded="' + (r.open ? 'true' : 'false') + '">' + (r.open ? 'Hide' : 'Show') + '</button></p>';
       if (r.open) h += '<ul class="lst">' + r.activities.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>';
     }
-    if (bad) h += '<p class="m no" role="alert">' + esc(bad) + '</p>';
+    // Not role="alert": it would be announced again on every change. The
+    // name box points at it (aria-describedby), so it is read on focus.
+    h += '<p class="m no" id="prob-' + i + '" hidden></p>';
     h += '</div>';
   });
   if (!rows.length) h = '<p class="m sh">No activities to make tabs for. Page activities have no settings tab.</p>';
   $('rows').innerHTML = h;
+  updateRows();
 
-  Array.prototype.forEach.call(document.querySelectorAll('#rows .on'), function (c) { c.addEventListener('change', function () { rows[+c.dataset.i].on = c.checked; render(); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('#rows .on'), function (c) { c.addEventListener('change', function () { rows[+c.dataset.i].on = c.checked; updateRows(); updateSummary(); }); });
   Array.prototype.forEach.call(document.querySelectorAll('#rows .nmi'), function (t) {
-    t.addEventListener('input', function () { rows[+t.dataset.i].name = t.value; updateSummary(); });
-    t.addEventListener('change', render);
+    t.addEventListener('input', function () { rows[+t.dataset.i].name = t.value; updateRows(); updateSummary(); });
   });
-  Array.prototype.forEach.call(document.querySelectorAll('#rows .tsel'), function (s) { s.addEventListener('change', function () { rows[+s.dataset.i].templateGid = s.value; render(); }); });
-  Array.prototype.forEach.call(document.querySelectorAll('#rows .show'), function (b) { b.addEventListener('click', function () { rows[+b.dataset.i].open = !rows[+b.dataset.i].open; render(); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('#rows .tsel'), function (s) { s.addEventListener('change', function () { rows[+s.dataset.i].templateGid = s.value; updateRows(); updateSummary(); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('#rows .show'), function (b) {
+    b.addEventListener('click', function () {
+      var i = +b.dataset.i;
+      rows[i].open = !rows[i].open;
+      render();
+      var again = document.querySelector('#rows .show[data-i="' + i + '"]');
+      if (again) again.focus();
+    });
+  });
 
   var skipNote = [];
   if (PV.skipped.page) skipNote.push(PV.skipped.page + ' Page activit' + (PV.skipped.page === 1 ? 'y' : 'ies') + ' (no settings tab)');
@@ -268,12 +282,35 @@ function render() {
   updateSummary(skipNote);
 }
 
+// Brings every row's problem message, colours, letters and accessible names up
+// to date without rebuilding anything (a repeated name affects two rows).
+function updateRows() {
+  rows.forEach(function (r, i) {
+    var box = document.querySelector('#rows .rowx[data-i="' + i + '"]');
+    if (!box) return;
+    var bad = problemOf(i), p = prefixOf(r), letters = p.replace(/ - $/, '');
+    var label = r.name.trim() ? p + r.name.trim() : 'unnamed tab';
+    box.classList.toggle('bad', !!bad);
+    var msg = $('prob-' + i);
+    msg.textContent = bad; msg.hidden = !bad;
+    var inp = box.querySelector('.nmi');
+    if (bad) inp.setAttribute('aria-invalid', 'true'); else inp.removeAttribute('aria-invalid');
+    inp.setAttribute('aria-label', 'Tab name' + (letters ? ' (after the letters ' + letters + ')' : ''));
+    box.querySelector('.on').setAttribute('aria-label', 'Create tab ' + label);
+    var pf = box.querySelector('.pfx');
+    pf.hidden = !p;
+    if (p) { pf.textContent = letters + ' -'; pf.style.borderLeftColor = PFX_COLOR[p] || '#888'; }
+    var show = box.querySelector('.show');
+    if (show) show.setAttribute('aria-label', (r.open ? 'Hide' : 'Show') + ' activities for ' + label);
+  });
+}
+
 function updateSummary(skipNote) {
   var n = 0, bad = 0;
   rows.forEach(function (r, i) { if (r.on) { n++; if (problemOf(i)) bad++; } });
   var base = n + ' tab' + (n === 1 ? '' : 's') + ' will be created for ' + PV.activityCount + ' activities.';
   $('count').innerHTML = '<b>' + n + ' tab' + (n === 1 ? '' : 's') + '</b> will be created for ' + PV.activityCount + ' activities.';
-  $('summary').textContent = base + (skipNote && skipNote.length ? ' Not counted: ' + skipNote.join(', ') + '.' : '') + (bad ? ' Fix the names marked in red first.' : '');
+  $('summary').textContent = base + (skipNote && skipNote.length ? ' Not counted: ' + skipNote.join(', ') + '.' : '') + (bad ? ' Fix the names that show a problem message first.' : '');
   $('createBtn').textContent = n ? 'Create ' + n + ' tab' + (n === 1 ? '' : 's') : 'Nothing to create';
   $('createBtn').disabled = !n || bad > 0;
 }
@@ -302,6 +339,9 @@ $('createBtn').addEventListener('click', function () {
     if (r.warnings.length) h += '<div class="err" style="background:#fff4ce;color:#5c4400;border-color:#7a5c00"><b>Please check</b><ul>' + r.warnings.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
     if (r.skipped.length) h += '<div class="err"><b>Not created</b><ul>' + r.skipped.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
     $('result').innerHTML = h;
+    // The Create button just turned into a disabled "Nothing to create";
+    // move focus to the result rather than leaving it there.
+    $('result').setAttribute('tabindex', '-1'); $('result').focus();
     google.script.run.withSuccessHandler(function (t) { renderTable(t, 'Settings table.'); runPreview2(); }).loadSettingsTable11(tableId);
   }).withFailureHandler(function (e) { $('spin').hidden = true; updateSummary(); showErr(e && e.message || e); })
     .applyDraft12(withChosen({ tableId: tableId, tabs: tabs, link: $('linkBox').checked, replace: $('replaceBox').checked }));

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar17.html | Set Up Gemini Notebook | Last updated on 2026-11-22 at 12:00 MST -->
+<!-- Blueprint Tools — Sidebar17.html | Set Up Gemini Notebook | Last updated on 2026-12-08 at 00:30 MST -->
 <html lang="en">
 <head>
   <base target="_top">
@@ -96,12 +96,44 @@
     }
     var uid = 0;
 
-    // One checklist row. Ticking only crosses it off on screen, to help
-    // the user keep track while adding sources; nothing is saved.
+    // Ticks help the user keep track while adding sources. They are kept by
+    // link, so "Check again" does not clear them, and remembered in this
+    // browser per project folder (when the browser allows it), so closing the
+    // sidebar halfway through does not lose the user's place either.
+    var ticks = {}, tickScope = null;
+    function loadTicks(scope) {
+      if (scope === tickScope) return;       // same project: keep what is on screen
+      tickScope = scope;
+      ticks = {};
+      try {
+        var saved = JSON.parse(localStorage.getItem('bp.notebook17.' + scope) || '{}');
+        if (saved && typeof saved === 'object') ticks = saved;
+      } catch (e) { /* storage blocked: ticks still last until the sidebar closes */ }
+    }
+    function saveTicks() {
+      try { localStorage.setItem('bp.notebook17.' + tickScope, JSON.stringify(ticks)); } catch (e) {}
+    }
+    function onTick(box) {
+      var url = box.getAttribute('data-url');
+      if (box.checked) ticks[url] = 1; else delete ticks[url];
+      box.closest('li').classList.toggle('done', box.checked);
+      saveTicks();
+      updateTickCount();
+    }
+    function updateTickCount() {
+      var boxes = document.querySelectorAll('#result input[type=checkbox]');
+      var done = 0;
+      for (var i = 0; i < boxes.length; i++) if (boxes[i].checked) done++;
+      var el = document.getElementById('tickCount');
+      if (el) el.textContent = done + ' of ' + boxes.length + ' sources ticked as added.';
+    }
+
+    // One checklist row.
     function row(name, url, kind, extra) {
       var id = 'c' + (uid++);
-      return '<li><label for="' + id + '"><input type="checkbox" id="' + id +
-        '" onchange="this.closest(\'li\').classList.toggle(\'done\', this.checked)">' +
+      var on = !!ticks[url];
+      return '<li' + (on ? ' class="done"' : '') + '><label for="' + id + '"><input type="checkbox" id="' + id +
+        '" data-url="' + esc(url) + '"' + (on ? ' checked' : '') + ' onchange="onTick(this)">' +
         '<span><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(name) +
         '</a> <span class="kind">' + esc(kind) + '</span>' + (extra || '') +
         '</span></label></li>';
@@ -251,13 +283,16 @@
 
     function render(r) {
       document.getElementById('progress').style.display = 'none';
+      loadTicks((r.project && r.project.ok && r.project.folderUrl) || 'no-folder');
       var count = (r.project.ok ? r.project.files.length : 0);
       var h = '<div class="steps"><strong>How to set up the notebook</strong><ol>' +
         '<li>Open Gemini Notebook and click <strong>Create new notebook</strong>.</li>' +
         '<li>Click <strong>Add sources → Drive</strong>.</li>' +
         '<li>Search for or browse to each file below and select it. You can select ' +
         'several files from the same folder at once.</li>' +
-        '<li>Tick each file here as you add it.</li></ol>' +
+        '<li>Tick each file here as you add it. Your ticks stay when you click ' +
+        '<strong>Check again</strong> or reopen this tool.</li></ol>' +
+        '<p class="muted" id="tickCount"></p>' +
         '<a class="open-btn" href="' + esc(r.notebookUrl) + '" target="_blank" rel="noopener">' +
         'Open Gemini Notebook</a></div>';
       h += renderWeek(r.week);
@@ -288,6 +323,7 @@
            (count > 40 ? ' This project has many files; check that they fit within your ' +
            'notebook\'s source limit.' : '') + '</p>';
       document.getElementById('result').innerHTML = h;
+      updateTickCount();
       document.getElementById('again').style.display = 'block';
     }
 
