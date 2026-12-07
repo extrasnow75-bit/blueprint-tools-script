@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-07 at 17:34 MST
+ * Last updated on 2026-12-07 at 17:38 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-07 17:34';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -1218,6 +1218,9 @@ function _fmtToolLine(para) {
   if (text.length === 0) return;
   _fmt(pt, { font: FONT, size: 11, bold: true, italic: false, color: RED });
   _clearGreyChip(pt, text.length);
+  // A link Draft Settings Tables wrote ("; Module 1 Quiz Settings Tab") keeps
+  // its blue, underlined look (Code16.gs).
+  styleSettingsLinks_(pt);
 }
 // Text.insertText cannot insert at the very end of the text; appendText does.
 function insertTextAt_(textEl, offset, s) {

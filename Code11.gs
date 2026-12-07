@@ -3,9 +3,10 @@
 // Deploy Settings Tables
 // Matches each activity in the Development tab to a tab in the project's
 // settings table (a Google Sheet) and writes a link to that tab onto the
-// activity's tool line (the "Link to settings tab" phrase).
+// activity's tool line (the "Link to settings tab" phrase, or the
+// "Module 1 Quiz Settings Tab" words Draft Settings Tables writes).
 // ------------------------------------------------------------
-// Last updated on 2026-12-06 at 12:00 MST
+// Last updated on 2026-12-07 at 17:38 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.2. Mockup: mockups/DeployB.png
@@ -38,7 +39,7 @@
 // ── CONSTANTS ────────────────────────────────────────────────
 
 // The words that get the link. Same phrase Add Activity Titles writes (SETTINGS_TAB_PHRASE, Code16.gs).
-var BP_VER_Code11 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code11 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var LINK_PHRASE_11 = 'Link to settings tab';
 
@@ -322,6 +323,7 @@ function scanActivities11_(doc, opts) {
         isPage: info.tool === 'Page',
         phraseFound: info.found,
         existingUrl: info.existingUrl,
+        namedLink: !!info.named,
         _el: info.el, _s: info.s, _e: info.e
       });
     });
@@ -358,16 +360,18 @@ function readToolLine11_(body, h4, ctx) {
     var para = child.asParagraph(), h = para.getHeading();
     if (h === H.HEADING2 || h === H.HEADING3 || h === H.HEADING4) break;
     var text = para.getText(), trimmed = text.trim();
-    var isToolLine = text.indexOf(LEGACY_TOOL_MARKER) !== -1 || text.indexOf(LINK_PHRASE_11) !== -1 || CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1;
+    var isToolLine = text.indexOf(LEGACY_TOOL_MARKER) !== -1 || isSettingsTabLine_(text) || CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1;
     if (!isToolLine) continue;
     // Tool name = text before the marker or the old "; " separator.
     var cut = text.search(new RegExp('\\s*(?:' + LEGACY_TOOL_MARKER + '|;)'));
     out.tool = (cut === -1 ? trimmed : text.slice(0, cut)).trim();
-    var at = text.indexOf(LINK_PHRASE_11);
-    if (at !== -1) {
+    // The link words: "Link to settings tab", or the "Module 1 Quiz Settings
+    // Tab" link Draft Settings Tables writes (settingsTabWords_, Code16.gs).
+    var w = settingsTabWords_(text);
+    if (w) {
       var t = para.editAsText();
-      out.found = true; out.el = t; out.s = at; out.e = at + LINK_PHRASE_11.length - 1;
-      out.existingUrl = t.getLinkUrl(at) || null;
+      out.found = true; out.el = t; out.s = w.start; out.e = w.end - 1; out.named = w.named;
+      out.existingUrl = t.getLinkUrl(w.start) || null;
     }
     if (!out.tool) out.tool = chipToolAt11_(ctx, body, h4);
     return out;

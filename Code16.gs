@@ -2,7 +2,7 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  Code16.gs  |  Smart chips (shared by the tools that edit the Development tab)
  * ================================================================
- * Last updated on 2026-12-07 at 17:34 MST
+ * Last updated on 2026-12-07 at 17:38 MST
  * ================================================================
  *
  * The Blueprint template marks each Canvas item with a tool line whose tool
@@ -53,7 +53,7 @@
  * missing the text is left as it is and the run summary says so.
  */
 
-var BP_VER_Code16 = '2026-12-07 17:34';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code16 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const CHIP_TOOL_LIST_TITLE = 'Tool/Page';
 const CHIP_ICON_LIST_TITLE = 'Icons';
@@ -74,6 +74,49 @@ const DUE_DAY_TEXT_RE = /^(\s*due by\s+)(select day|monday|tuesday|wednesday|thu
 const HEADER_CHIP_LOOK = { italic: true, bold: false, fontSize: { magnitude: 11, unit: 'PT' },
                            foregroundColor: { color: { rgbColor: { red: 0, green: 0.2, blue: 0.627451 } } } };
 const SETTINGS_TAB_PHRASE  = 'Link to settings tab';
+// Draft Settings Tables (Code12.gs) replaces those words with a link that
+// names the tab, as the Canvas Extractor's linked extraction does:
+//   {Quiz (Classic)}; Module 1 Quiz Settings Tab      (blue, underlined, not bold)
+// A lettered module tab keeps its letter last: "Module 1 Quiz Settings Tab A".
+const SETTINGS_LINK_BLUE = '#0000EE';
+const SETTINGS_TAB_NAMED_RE = /;\s*(\S(?:.*\S)?\s+Settings Tab(?: [A-Z])?)\s*$/;
+
+/**
+ * True when a line ends the way a tool line does: "Link to settings tab", or
+ * "; <name> Settings Tab" written by Draft Settings Tables. Every tool that
+ * skips or finds tool lines by their wording uses this.
+ */
+function isSettingsTabLine_(text) {
+  const t = String(text || '');
+  return /link to settings tab\s*$/i.test(t) || SETTINGS_TAB_NAMED_RE.test(t);
+}
+
+/**
+ * Where the settings-tab words sit in a tool line's text: { start, end, named }
+ * (end exclusive), or null. `named` is true for the "<name> Settings Tab" form.
+ */
+function settingsTabWords_(text) {
+  const t = String(text || '');
+  const at = t.toLowerCase().indexOf(SETTINGS_TAB_PHRASE.toLowerCase());
+  if (at !== -1) return { start: at, end: at + SETTINGS_TAB_PHRASE.length, named: false };
+  const m = SETTINGS_TAB_NAMED_RE.exec(t);
+  if (!m) return null;
+  const start = m.index + m[0].indexOf(m[1]);
+  return { start: start, end: start + m[1].length, named: true };
+}
+
+/**
+ * After a tool line has been given the red tool-line look, put a named
+ * settings-tab link back to its own look: blue, underlined, not bold. Only
+ * text that is actually linked is touched.
+ */
+function styleSettingsLinks_(textEl) {
+  const w = settingsTabWords_(textEl.getText());
+  if (!w || !w.named || !textEl.getLinkUrl(w.start)) return;
+  textEl.setForegroundColor(w.start, w.end - 1, SETTINGS_LINK_BLUE);
+  textEl.setUnderline(w.start, w.end - 1, true);
+  textEl.setBold(w.start, w.end - 1, false);
+}
 // The circle that used to sit after the tool name. No longer written; still
 // recognised so older Blueprints are read correctly and upgraded.
 const LEGACY_TOOL_MARKER   = '⏺';   // ⏺ BLACK CIRCLE FOR RECORD

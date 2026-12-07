@@ -6,7 +6,7 @@
 // each Module Overview as a real numbered list, and every other row's notes
 // under that activity's "Directions go here…" placeholder.
 // ------------------------------------------------------------
-// Last updated on 2026-12-06 at 12:00 MST
+// Last updated on 2026-12-07 at 17:38 MST
 // ------------------------------------------------------------
 //
 // Runs AFTER "Add Activity Titles, Tools, Due Date Headers, & Times", which is
@@ -45,7 +45,7 @@
 // The load-bearing contract with the Blueprint template: the tool writes a
 // field ONLY where its placeholder is still present, which is what makes
 // "skip and report" work without ever clobbering a designer's own text.
-var BP_VER_Code9 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code9 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var TITLE_PLACEHOLDER_7 = 'Title';
 
@@ -476,7 +476,7 @@ function scanDevStructure9_(devBody) {
       // merely skipped, because the last of them is the notes anchor in a
       // slot whose placeholder has already been consumed by Deploy.
       if (/^estimated time/i.test(trimmed))       { slot.lastPreamble = para; continue; }
-      if (/link to settings tab$/i.test(trimmed)) { slot.lastPreamble = para; continue; }
+      if (isSettingsTabLine_(trimmed)) { slot.lastPreamble = para; continue; }
       // The old circle marker is as distinctive as either test above — no
       // genuine notes paragraph would ever contain "⏺" — so it is just as
       // safe here. Needed for older Page lines ("Page ⏺").

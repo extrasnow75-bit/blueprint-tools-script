@@ -2,14 +2,14 @@
 // Blueprint Tools — Code2.gs
 // Adds activity directions to the Development tab of a blueprint doc.
 // ------------------------------------------------------------
-// Last updated on 2026-12-06 at 12:00 MST
+// Last updated on 2026-12-07 at 17:38 MST
 // ============================================================
 
 // -----------------------------------------------------------
 // CONSTANTS
 // -----------------------------------------------------------
 
-var BP_VER_Code2 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code2 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const DEFAULT_SOURCE_URL =
   'https://docs.google.com/document/d/1jTBx3itcf-sI8RFbxzFEpGjkPZ-uFRsXJlWcgKhgywM/edit';
@@ -336,7 +336,7 @@ function readModuleContent_(body, moduleTitle) {
       // captured right after it. Deploy then pasted both into targets that
       // already had their own pair, duplicating them.
       if (/^estimated time/i.test(text))       continue;
-      if (/link to settings tab$/i.test(text)) continue;
+      if (isSettingsTabLine_(text)) continue;
       // The old circle marker is as distinctive as either phrase above — no
       // real directions text would ever contain "⏺" — so it is just as safe
       // to skip anywhere in the slot. Needed for older Page lines ("Page ⏺").
@@ -765,7 +765,7 @@ function getToolTypeForSlot(body, headingPara, knownIndex) {
     // marker, falls through to the semicolon, and yields "Estimated time: 1
     // hour" as the tool type. The wrong directions then get deployed. This is
     // the same predicate setNearbyTool keys on in Code.gs.
-    if (!/link to settings tab/i.test(text)) continue;
+    if (!isSettingsTabLine_(text)) continue;
 
     var sepIdx = text.indexOf(';');
     if (sepIdx !== -1) {
@@ -985,7 +985,7 @@ function findContentStartByIndex(body, h2Index) {
 
       // Skip the "{Tool chip}; Link to settings tab" line (and any older "⏺"
       // variant) — the wording is what is matched.
-      if (/link to settings tab/i.test(text))                         { i++; continue; }
+      if (isSettingsTabLine_(text))                                   { i++; continue; }
 
       // This line is real content — stop skipping.
       break;

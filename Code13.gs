@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-06 at 12:00 MST
+// Last updated on 2026-12-07 at 17:38 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -172,7 +172,7 @@ function scanExtraSections13_(body) {
     if (heading === H.HEADING_3) { slot = newSlot(para, trimmed); sec.h3.push(slot); continue; }
     if (!slot) continue;
     // Preamble lines (never content): same tests as the module scan in Code9.gs.
-    if (/^estimated time/i.test(trimmed) || /link to settings tab$/i.test(trimmed) || trimmed.indexOf(LEGACY_TOOL_MARKER) !== -1) continue;
+    if (/^estimated time/i.test(trimmed) || isSettingsTabLine_(trimmed) || trimmed.indexOf(LEGACY_TOOL_MARKER) !== -1) continue;
     if (!slot.sawPlaceholder && slot.content.length === 0 && CANVAS_TOOL_OPTIONS.indexOf(trimmed) !== -1) continue;
     if (trimmed === '') continue;
     if (text === DIRECTIONS_PLACEHOLDER_TEXT || text === 'Directions go here...') { slot.sawPlaceholder = true; continue; }
@@ -610,7 +610,7 @@ function readToolLine13_(body, h4, ctx) {
     var para = child.asParagraph(), h = para.getHeading();
     if (h === H.HEADING2 || h === H.HEADING3 || h === H.HEADING4) break;
     var text = para.getText(), trimmed = text.trim();
-    if (text.indexOf(LEGACY_TOOL_MARKER) === -1 && text.indexOf('Link to settings tab') === -1 && CANVAS_TOOL_OPTIONS.indexOf(trimmed) === -1) continue;
+    if (text.indexOf(LEGACY_TOOL_MARKER) === -1 && !isSettingsTabLine_(text) && CANVAS_TOOL_OPTIONS.indexOf(trimmed) === -1) continue;
     var cut = text.search(new RegExp('\\s*(?:' + LEGACY_TOOL_MARKER + '|;)'));
     out.tool = (cut === -1 ? trimmed : text.slice(0, cut)).trim();
     out.el = para.editAsText();

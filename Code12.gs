@@ -2,11 +2,28 @@
 // Blueprint Tools — Code12.gs
 // Draft Settings Tables
 // Adds draft tabs to the project's settings table (a Google Sheet) by copying
-// the template tabs (Assignment, Discussion, Classic Quiz, New Quiz) once per
-// kind of activity in the Development tab. Everything after that (filling the
-// tabs in) stays manual.
+// the template tabs (Assignment, Discussion, Classic Quiz, New Quiz), either one
+// tab per group of similar activities (the default) or one per activity, and
+// links each activity's tool line to its new tab. Filling the tabs in stays
+// manual.
+//
+// NAMES AND LINKS follow the Canvas Extractor's linked extraction
+// (shared/linkedTabs.ts, electron/ipc/comprehensivePlan.ts), so a Sheet made
+// by either tool reads the same:
+//   - Type letters in front: "A - ", "D - ", "CQ - ", "NQ - ". Added by the
+//     tool, never typed, so a rename cannot drop them.
+//   - A lone activity in a numbered module is "Module 1 Quiz" (two in one
+//     module: "Module 1 Quiz A", "Module 1 Quiz B"); any other keeps its title
+//     without the activity number. A group is named from the words its titles
+//     share, last word plural: "Module Quizzes".
+//   - Names stop at 60 characters, not counting the letters.
+//   - Tab colours from the template Sheet: assignments #3C78D8, discussions
+//     #93C47D, quizzes #E06666.
+//   - The tool line's "Link to settings tab" becomes "Module 1 Quiz Settings
+//     Tab" (the letter last when there is one), linked to the tab, in blue
+//     #0000EE, underlined, not bold. The "; " before it stays red.
 // ------------------------------------------------------------
-// Last updated on 2026-12-06 at 10:00 MST
+// Last updated on 2026-12-07 at 17:38 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.3. Mockups: DraftTabs.png,
@@ -19,7 +36,13 @@
 //  - A whole template tab is copied (Sheet.copyTo), never rebuilt, so the
 //    conditional formatting that depends on fixed cell positions comes along.
 //  - NO CELL IS EDITED. Cell A1 stays exactly as the template has it (Greg chose
-//    option A in A1Title.png). Only the new tab's NAME is set.
+//    option A in A1Title.png). Only the new tab's NAME and COLOUR are set.
+//    Points and Assignment Group keep the template's "XX", for the designer
+//    and faculty to decide.
+//  - In the blueprint, only the settings-tab words on the tool lines of the
+//    activities a tab is for are changed, and only when "Link each activity"
+//    is ticked. A link that is already there is kept unless "Replace" is
+//    ticked.
 //  - Existing tabs are never changed, renamed, moved or deleted. A proposed
 //    name that matches an existing tab is skipped.
 //  - The "Check when settings are finalized:" box is never ticked or unticked.
@@ -29,6 +52,7 @@
 // helpers). Reuses, does NOT redefine:
 //   scanActivities11_, loadSettingsTable11, getDeployInit11   (Code11.gs)
 //   normBase9_                                                (Code9.gs)
+//   SETTINGS_LINK_BLUE, styleSettingsLinks_                   (Code16.gs)
 //
 // SCOPES. Needs the Sheets scope "spreadsheets" (read and write), approved by
 // Greg on 2026-11-03 and already in appsscript.json.
@@ -39,9 +63,19 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-var BP_VER_Code12 = '2026-12-06 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code12 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
 
-var MAX_TAB_NAME_12 = 100;          // Greg: names stop at 100 characters
+var MAX_TAB_NAME_12 = 100;          // Google's limit, letters included
+var TAB_NAME_LIMIT_12 = 60;         // the extractor's limit, letters not included
+
+// Template kind for each Canvas tool, and that kind's letters and tab colour.
+var TOOL_KIND_12 = {
+  'Assignment': 'Assignment', 'Assignment (Not Graded)': 'Assignment', 'Discussion': 'Discussion',
+  'Quiz (Classic)': 'Classic Quiz', 'Quiz (New)': 'New Quiz'
+};
+var KIND_PREFIX_12 = { 'Assignment': 'A', 'Discussion': 'D', 'Classic Quiz': 'CQ', 'New Quiz': 'NQ' };
+var KIND_COLOR_12  = { 'Assignment': '#3C78D8', 'Discussion': '#93C47D', 'Classic Quiz': '#E06666', 'New Quiz': '#E06666' };
+var EDGE_WORDS_12  = ['a', 'an', 'and', 'the', 'of', 'for', 'to', 'in', 'on', 'with', 'or'];
 var TEMPLATE_TAB_RE_12 = /template/i;
 var FINALIZE_RE_12 = /settings are finalized/i;
 
@@ -78,14 +112,16 @@ function showDraftSidebar12() {
 
 /**
  * Read-only. Proposes the tabs to create.
- * @param {{tableId: string, mode: 'kind'|'tool'|'activity'}} state
+ * @param {{tableId: string, mode: 'group'|'each', devTabId, sections}} state
  * @returns {{table, templates, existing, proposals, skipped, warnings}}
  */
 function previewDraft12(state) {
   var doc = DocumentApp.getActiveDocument();
   var table = loadSettingsTable11(state.tableId);
   var acts = scanActivities11_(doc, state);
-  var mode = state.mode === 'tool' || state.mode === 'activity' ? state.mode : 'kind';
+  // 'each' (one tab per activity) or 'group' (the default). The names the
+  // sidebar used before 2026-12 still work: 'activity' is 'each'.
+  var mode = state.mode === 'each' || state.mode === 'activity' ? 'each' : 'group';
 
   var templates = table.tabs.filter(function (t) { return TEMPLATE_TAB_RE_12.test(t.name); });
   var existingNames = table.tabs.map(function (t) { return t.name; });
@@ -99,40 +135,45 @@ function previewDraft12(state) {
     }
   });
 
-  // Group activities.
+  // Group activities. 'group' (default): activities of one tool whose titles
+  // match once topic labels and numbers are dropped share a tab. 'each': every
+  // activity gets its own.
   var groups = [], byKey = {}, skipped = { page: 0, unknown: 0 };
-  var order = 0;
   acts.forEach(function (m) {
+    var modNum = m.extra ? null : moduleNumber12_(m.label);
     m.activities.forEach(function (a) {
       if (a.isPage) { skipped.page++; return; }
       if (!TOOL_TEMPLATE_RE_12[a.tool]) { skipped.unknown++; return; }
-      var key = mode === 'tool' ? a.tool
-              : mode === 'activity' ? a.id
-              : a.tool + '|' + normBase9_(stripTopic12_(a.title));
+      var key = mode === 'each' ? a.id : a.tool + '|' + normBase9_(stripTopic12_(withoutNumbering12_(a.title)));
       var g = byKey[key];
-      if (!g) {
-        g = byKey[key] = { key: key, tool: a.tool, name: mode === 'tool' ? a.tool : suggestName12_(a.title, mode), activities: [], order: order++ };
-        groups.push(g);
-      }
-      g.activities.push(m.label + ' › ' + a.title);
+      if (!g) { g = byKey[key] = { key: key, tool: a.tool, kind: TOOL_KIND_12[a.tool], items: [] }; groups.push(g); }
+      g.items.push({ id: a.id, title: a.title, label: m.label, modNum: modNum });
     });
   });
 
-  // Unique, valid names. A name that matches an existing tab is flagged and
-  // skipped; two proposals with the same name get a number on the later one.
-  var existingSet = {}, used = {};
-  existingNames.forEach(function (n) { existingSet[n.toLowerCase()] = true; used[n.toLowerCase()] = true; });
-  var proposals = groups.map(function (g) {
-    var name = g.name.slice(0, MAX_TAB_NAME_12), low = name.toLowerCase(), exists = !!existingSet[low];
-    if (!exists && used[low]) {
-      var n = 2, cand;
-      do { cand = (name.slice(0, MAX_TAB_NAME_12 - 4) + ' ' + n).trim(); n++; } while (used[cand.toLowerCase()]);
-      name = cand; low = name.toLowerCase();
-    }
-    if (!exists) used[low] = true;
+  // Names: the extractor's rules (see the file header).
+  var names = groups.map(function (g) {
+    if (g.items.length > 1) return proposeName12_(g.items.map(function (it) { return withoutNumbering12_(it.title); }));
+    var it = g.items[0];
+    return it.modNum !== null ? 'Module ' + it.modNum + ' ' + kindWord12_(g.kind) : withoutNumbering12_(it.title);
+  });
+  names = letterRepeats12_(names, groups.map(function (g) { return g.items.length === 1 && g.items[0].modNum !== null; }));
+
+  // Unique per type letters. A name that is already a tab in the Sheet is
+  // shown as existing and not created (most likely Draft made it on an
+  // earlier run), so opening Draft again never offers duplicates.
+  var used = {}, existingSet = {};
+  existingNames.forEach(function (n) { existingSet[n.toLowerCase()] = true; });
+  var proposals = groups.map(function (g, gi) {
+    var prefix = KIND_PREFIX_12[g.kind] + ' - ';
+    var name = uniqueName12_(prefix, names[gi], used);
+    var exists = !!existingSet[(prefix + name).toLowerCase()];
     var tm = tmplFor[g.tool] || null;
     return {
-      key: g.key, name: name, tool: g.tool, count: g.activities.length, activities: g.activities,
+      key: g.key, name: name, prefix: prefix, kind: g.kind, tool: g.tool, count: g.items.length,
+      activities: g.items.map(function (it) { return it.label + ' › ' + it.title; }),
+      ids: g.items.map(function (it) { return it.id; }),
+      titles: g.items.map(function (it) { return it.title; }),
       templateGid: tm ? tm.gid : '', templateName: tm ? tm.name : '',
       exists: exists,
       noTemplate: !tm
@@ -155,7 +196,7 @@ function previewDraft12(state) {
 
   return {
     table: { id: table.id, name: table.name, url: table.url },
-    templates: templates.map(function (t) { return { gid: t.gid, name: t.name }; }),
+    templates: templates.map(function (t) { return { gid: t.gid, name: t.name, prefix: templatePrefix12_(t.name) }; }),
     existing: existingNames,
     proposals: proposals,
     skipped: skipped,
@@ -165,22 +206,31 @@ function previewDraft12(state) {
 }
 
 /**
- * Creates the tabs the user confirmed. The sidebar sends the final list; the
+ * Creates the tabs the user confirmed, then (with state.link) links each
+ * activity's tool line to its new tab. The sidebar sends the final list; the
  * server re-checks every name and template before copying anything.
- * @param {{tableId: string, tabs: Array<{name: string, templateGid: string}>}} state
- * @returns {{created: Array<{name, gid, url}>, skipped: string[], warnings: string[]}}
+ * @param {{tableId: string, link: boolean, replace: boolean, devTabId, sections,
+ *          tabs: Array<{name: string, prefix: string, templateGid: string,
+ *                       ids: string[], titles: string[]}>}} state
+ *   name is without the type letters; prefix is "A - " etc. ids/titles are the
+ *   activities the tab is for, as the preview showed them.
+ * @returns {{created: Array<{name, gid, url}>, skipped: string[], warnings: string[],
+ *            links: {added, replaced, kept, problems: string[]}}}
  */
 function applyDraft12(state) {
   var table = loadSettingsTable11(state.tableId);
   var ss = SpreadsheetApp.openById(table.id);
   var taken = {};
   table.tabs.forEach(function (t) { taken[t.name.toLowerCase()] = true; });
-  var res = { created: [], skipped: [], warnings: [] };
+  var res = { created: [], skipped: [], warnings: [], links: { added: 0, replaced: 0, kept: 0, problems: [] } };
+  var toLink = [];
 
   (state.tabs || []).forEach(function (req) {
-    var name = String(req.name || '').trim();
-    if (!name) { res.skipped.push('A tab with no name was skipped.'); return; }
-    if (name.length > MAX_TAB_NAME_12) { res.skipped.push('“' + name.slice(0, 30) + '…” is longer than ' + MAX_TAB_NAME_12 + ' characters.'); return; }
+    var bare = cleanName12_(req.name);
+    var prefix = /^(A|D|CQ|NQ) - $/.test(req.prefix || '') ? req.prefix : '';
+    var name = prefix + bare;
+    if (!bare) { res.skipped.push('A tab with no name was skipped.'); return; }
+    if (bare.length > TAB_NAME_LIMIT_12 || name.length > MAX_TAB_NAME_12) { res.skipped.push('“' + name.slice(0, 30) + '…” is longer than ' + TAB_NAME_LIMIT_12 + ' characters.'); return; }
     if (taken[name.toLowerCase()]) { res.skipped.push('“' + name + '” already exists (or appears twice), so it was not created.'); return; }
     var tmpl = sheetByGid12_(ss, req.templateGid);
     if (!tmpl || !TEMPLATE_TAB_RE_12.test(tmpl.getName())) { res.skipped.push('“' + name + '”: the template tab could not be found.'); return; }
@@ -188,14 +238,59 @@ function applyDraft12(state) {
       var copy = tmpl.copyTo(ss);        // whole tab, formatting and all; cells untouched
       copy.setName(name);
       if (copy.isSheetHidden()) copy.showSheet();
+      var kind = prefixKind12_(prefix) || templateKind12_(tmpl.getName());
+      if (kind && KIND_COLOR_12[kind]) copy.setTabColor(KIND_COLOR_12[kind]);
       taken[name.toLowerCase()] = true;
-      res.created.push({ name: name, gid: String(copy.getSheetId()), url: table.url + '#gid=' + copy.getSheetId() });
+      var url = table.url + '#gid=' + copy.getSheetId();
+      res.created.push({ name: name, gid: String(copy.getSheetId()), url: url });
       if (isFinalizedTicked12_(copy)) res.warnings.push('“' + name + '” arrived with “Check when settings are finalized:” ticked (it is ticked on the template). It was left as it is.');
+      if (req.ids && req.ids.length) toLink.push({ words: settingsTabLinkText12_(bare), url: url, ids: req.ids, titles: req.titles || [] });
     } catch (e) {
       res.skipped.push('“' + name + '”: ' + (e && e.message || e));
     }
   });
+
+  if (state.link !== false && toLink.length) linkActivities12_(state, toLink, res.links);
   return res;
+}
+
+/**
+ * Writes each new tab's link onto its activities' tool lines: the settings-tab
+ * words become "<name> Settings Tab", linked, blue, underlined, not bold.
+ * Re-scans the tab, so a blueprint edited since the preview is caught.
+ */
+function linkActivities12_(state, toLink, out) {
+  var doc = DocumentApp.getActiveDocument();
+  var byId = {};
+  scanActivities11_(doc, state).forEach(function (m) {
+    m.activities.forEach(function (a) { a.moduleLabel = m.label; byId[a.id] = a; });
+  });
+  toLink.forEach(function (L) {
+    L.ids.forEach(function (id, k) {
+      var a = byId[id];
+      if (!a || (L.titles[k] !== undefined && a.title !== L.titles[k])) {
+        out.problems.push((L.titles[k] || id) + ': the blueprint changed since the preview, so it was not linked. Run Deploy Settings Tables to link it.');
+        return;
+      }
+      if (a.isPage || !a.phraseFound) { out.problems.push(a.moduleLabel + ' › ' + a.title + ': no settings-tab words on its tool line, so it was not linked.'); return; }
+      if (a.existingUrl && !state.replace) { out.kept++; return; }
+      try {
+        var t = a._el, s0 = a._s;
+        // Insert the new words after the old ones, then delete the old ones,
+        // so anything else on the line keeps its place and formatting.
+        t.insertText(a._e + 1, L.words);
+        t.deleteText(s0, a._e);
+        var e0 = s0 + L.words.length - 1;
+        t.setLinkUrl(s0, e0, L.url);
+        t.setForegroundColor(s0, e0, SETTINGS_LINK_BLUE);
+        t.setUnderline(s0, e0, true);
+        t.setBold(s0, e0, false);
+        if (a.existingUrl) out.replaced++; else out.added++;
+      } catch (e) {
+        out.problems.push(a.title + ': ' + (e && e.message || e));
+      }
+    });
+  });
 }
 
 
@@ -210,13 +305,6 @@ function sheetByGid12_(ss, gid) {
 /** "Discussion: Topic 1" -> "Discussion: " with the topic label and stray numbers removed. */
 function stripTopic12_(title) {
   return String(title || '').replace(TOPIC_LABEL_RE_12, ' ').replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim();
-}
-
-/** A readable tab name from an activity title: topic labels and numbers dropped. */
-function suggestName12_(title, mode) {
-  if (mode === 'activity') return String(title).trim() || 'Activity';
-  var s = stripTopic12_(title).replace(/\s*:\s*$/, '').replace(/^\s*:\s*/, '').replace(/\s+:/g, ':').trim();
-  return s || String(title).trim() || 'Tab';
 }
 
 /**
@@ -238,4 +326,119 @@ function isFinalizedTicked12_(sheet) {
     }
   }
   return false;
+}
+
+
+// ── NAMES (the Canvas Extractor's rules) ─────────────────────
+
+/** "Module 3: Birds" → 3. A module named without a number has none (null). */
+function moduleNumber12_(label) {
+  var m = /\bmodule\s+(\d+)\b/i.exec(label || '');
+  return m ? Number(m[1]) : null;
+}
+
+/** "1.09 Module Quiz" → "Module Quiz". */
+function withoutNumbering12_(title) {
+  var t = String(title || '');
+  var out = t.replace(/^\s*\d+(?:\.\d+)*[a-z]?\s*[-–—:.)]?\s+/i, '').trim();
+  return out || t.trim();
+}
+
+/** Both kinds of quiz are a Quiz; the letters tell them apart. */
+function kindWord12_(kind) {
+  return kind === 'Assignment' || kind === 'Discussion' ? kind : 'Quiz';
+}
+
+function plural12_(word) {
+  if (/quiz$/i.test(word)) return word + 'zes';
+  if (/(ss|x|ch|sh)$/i.test(word)) return word + 'es';
+  if (/s$/i.test(word)) return word;
+  if (/[^aeiou]y$/i.test(word)) return word.slice(0, -1) + 'ies';
+  return word + 's';
+}
+
+/** The words two titles share, in order (longest common subsequence). */
+function sharedWords12_(a, b) {
+  var key = function (w) { return w.toLowerCase(); };
+  var len = [];
+  for (var i = 0; i <= a.length; i++) { len.push([]); for (var j = 0; j <= b.length; j++) len[i].push(0); }
+  for (i = a.length - 1; i >= 0; i--) for (j = b.length - 1; j >= 0; j--) {
+    len[i][j] = key(a[i]) === key(b[j]) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
+  }
+  var out = []; i = 0; j = 0;
+  while (i < a.length && j < b.length) {
+    if (key(a[i]) === key(b[j])) { out.push(a[i]); i++; j++; }
+    else if (len[i + 1][j] >= len[i][j + 1]) i++;
+    else j++;
+  }
+  return out;
+}
+
+/** A group's name from the words all its titles share, last word plural ("Module Quizzes"). */
+function proposeName12_(labels) {
+  if (!labels.length) return 'Untitled';
+  if (labels.length === 1) return labels[0];
+  var words = labels.map(function (l) {
+    return String(l).trim().split(/\s+/)
+      .map(function (w) { return w.replace(/^[^A-Za-z0-9À-ɏ]+|[^A-Za-z0-9À-ɏ]+$/g, ''); })
+      .filter(function (w) { return /[A-Za-zÀ-ɏ]/.test(w); });
+  });
+  var common = words.slice(1).reduce(function (acc, w) { return sharedWords12_(acc, w); }, words[0]);
+  while (common.length && EDGE_WORDS_12.indexOf(common[0].toLowerCase()) !== -1) common = common.slice(1);
+  while (common.length && EDGE_WORDS_12.indexOf(common[common.length - 1].toLowerCase()) !== -1) common = common.slice(0, -1);
+  if (!common.length) return labels[0] + ' and ' + (labels.length - 1) + ' more';
+  common[common.length - 1] = plural12_(common[common.length - 1]);
+  return common.join(' ');
+}
+
+/** Two module tabs with the same name each get a letter: "Module 1 Quiz A", "Module 1 Quiz B". */
+function letterRepeats12_(names, lettered) {
+  var count = {}, seen = {};
+  names.forEach(function (n, i) { if (lettered[i]) count[n.toLowerCase()] = (count[n.toLowerCase()] || 0) + 1; });
+  return names.map(function (n, i) {
+    var key = n.toLowerCase();
+    if (!lettered[i] || (count[key] || 0) < 2) return n;
+    var k = seen[key] || 0; seen[key] = k + 1;
+    return n + ' ' + (k < 26 ? String.fromCharCode(65 + k) : k + 1);
+  });
+}
+
+/** Characters Sheets and Excel refuse in a tab name, spaces tidied. */
+function cleanName12_(raw) {
+  return String(raw || '').replace(/[\[\]:*?\/\\]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g, '').trim();
+}
+
+/** A name (without letters) no other tab with the same letters has; records it in `used`. */
+function uniqueName12_(prefix, raw, used) {
+  var base = cleanName12_(raw).slice(0, TAB_NAME_LIMIT_12).replace(/'+$/, '').trim() || 'Untitled';
+  var name = base;
+  for (var n = 2; used[(prefix + name).toLowerCase()]; n++) {
+    var suffix = ' (' + n + ')';
+    name = base.slice(0, TAB_NAME_LIMIT_12 - suffix.length).trim() + suffix;
+  }
+  used[(prefix + name).toLowerCase()] = true;
+  return name;
+}
+
+/** The link's words: "Module 1 Quiz Settings Tab", or "Module 1 Quiz Settings Tab A". */
+function settingsTabLinkText12_(name) {
+  var m = /^(Module \d+ (?:Assignment|Discussion|Quiz)) ([A-Z])$/.exec(name);
+  return m ? m[1] + ' Settings Tab ' + m[2] : name + ' Settings Tab';
+}
+
+/** The template kind a template tab's name is for, or ''. */
+function templateKind12_(tabName) {
+  if (/classic/i.test(tabName)) return 'Classic Quiz';
+  if (/\bnew\b/i.test(tabName) && /quiz/i.test(tabName)) return 'New Quiz';
+  if (/discussion/i.test(tabName)) return 'Discussion';
+  if (/assignment/i.test(tabName)) return 'Assignment';
+  return '';
+}
+function templatePrefix12_(tabName) {
+  var k = templateKind12_(tabName);
+  return k ? KIND_PREFIX_12[k] + ' - ' : '';
+}
+function prefixKind12_(prefix) {
+  for (var k in KIND_PREFIX_12) if (KIND_PREFIX_12[k] + ' - ' === prefix) return k;
+  return '';
 }

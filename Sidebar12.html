@@ -1,11 +1,12 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar12.html | Last updated on 2026-12-06 at 10:00 MST
+<!-- Blueprint Tools — Sidebar12.html | Last updated on 2026-12-07 at 17:38 MST
 
      UI for "Draft Settings Tables" (Code12.gs). Built to
      docs/dev-handoff/mockups/DraftTabs.png. Flow: find the settings table, pick
-     how many tabs, edit the proposed tab names, press "Create tabs". Nothing is
-     created until then. Cell A1 and every other cell stay as the template has
-     them; only the new tab's name is set. -->
+     grouped or one tab per activity (remembered), edit the proposed tab names,
+     press "Create tabs". Nothing is created until then. Every cell stays as the
+     template has it; only the new tab's name and colour are set, and (when
+     ticked) each activity's tool line is linked to its tab. -->
 <html lang="en">
 <head>
   <meta charset="UTF-8">
@@ -54,6 +55,7 @@
     .nm { display:flex; gap:8px; align-items:center; margin:6px 0 2px; }
     .nm input[type=checkbox] { width:18px; height:18px; flex:none; margin:0; }
     .nm .inp { margin:0; font-weight:bold; }
+    .pfx { font-weight:bold; white-space:nowrap; padding:0 2px; border-left:4px solid #888; padding-left:4px; }
     .rowx { padding:6px 0; border-top:1px solid #dde1ea; }
     .rowx .m { margin-left:26px; }
     .rowx.bad .inp { border-color:#8a1c1c; background:#fde7e7; }
@@ -71,7 +73,7 @@
 </head>
 <body>
 <h3>Draft Settings Tables</h3>
-<p class="intro">Adds tabs to your settings table for the Assignments, Discussions, and Quizzes in the Development tab. Each new tab is a copy of the matching template tab. Activities that are alike share one tab.</p>
+<p class="intro">Adds tabs to your settings table for the Assignments, Discussions, and Quizzes in the Development tab. Each new tab is a copy of the matching template tab, and each activity is linked to its tab.</p>
 
 <div id="loading" class="spin">Reading the blueprint and the settings table…</div>
 <div id="err" class="err" hidden role="alert"></div>
@@ -96,19 +98,20 @@
   <div id="body" hidden>
     <hr>
     <p class="sec">How many tabs?</p>
-    <label class="radio"><input type="radio" name="mode" value="kind" checked><span><b>One per kind of activity (recommended)</b><i>Activities with similar titles share a tab, such as every Weekly Quiz.</i></span></label>
-    <label class="radio"><input type="radio" name="mode" value="tool"><span><b>One per Canvas tool</b><i>Fewest tabs: Assignment, Discussion, and Quiz.</i></span></label>
-    <label class="radio"><input type="radio" name="mode" value="activity"><span><b>One per activity</b><i>Most tabs. Every activity gets its own.</i></span></label>
+    <label class="radio"><input type="radio" name="mode" value="group" checked><span><b>Group similar activities (recommended)</b><i>Activities of one type with similar titles share a tab, such as every Module Quiz.</i></span></label>
+    <label class="radio"><input type="radio" name="mode" value="each"><span><b>One tab per activity</b><i>Every activity gets its own tab, named for its module, such as “Module 1 Quiz”.</i></span></label>
 
     <hr>
     <p class="sec">Settings Table Tab Names</p>
     <p class="m" id="count" style="font-size:12px;margin:0 0 4px"></p>
-    <p class="intro" style="margin:0 0 6px">Edit any name. Names stop at 100 characters and can’t repeat.</p>
+    <p class="intro" style="margin:0 0 6px">Edit any name. The letters in front (A = assignment, D = discussion, CQ = classic quiz, NQ = New Quiz) are added for you. Names stop at 60 characters and can’t repeat.</p>
     <div id="warns"></div>
     <div id="rows"></div>
     <button class="btn2" type="button" id="addBtn" style="margin-top:10px">+ Add another tab (exam, evaluation, survey…)</button>
 
-    <div class="note">Existing tabs are never changed. Only new tabs are added at the end, and no cell in them is edited. Filling the tabs in stays manual.</div>
+    <label class="chk"><input type="checkbox" id="linkBox" checked> <span><b>Link each activity to its new tab</b><br><span class="dim">“Link to settings tab” on the activity’s tool line becomes the tab’s name, such as “Module 1 Quiz Settings Tab”, as a blue link.</span></span></label>
+    <label class="chk"><input type="checkbox" id="replaceBox"> <span>Replace links that are already there</span></label>
+    <div class="note">Existing tabs are never changed. Only new tabs are added at the end, and no cell in them is edited: Points and Assignment Group keep the template’s “XX” for you and the faculty to decide. Filling the tabs in stays manual.</div>
     <div class="note" id="summary" aria-live="polite"></div>
     <div id="spin" class="spin" hidden>Creating tabs…</div>
     <button class="btn" type="button" id="createBtn" disabled>Create tabs</button>
@@ -153,6 +156,15 @@ var currentList = [], lastTab = '';
 function beforeReread() { return !rows.some(function (x) { return x.custom; }) || confirm('Changing this removes the tabs you added yourself. Continue?'); }
 function reread() { runPreview(); }
 function mode() { return document.querySelector('input[name=mode]:checked').value; }
+// The grouping choice is remembered between runs, as in the Canvas Extractor.
+var MODE_KEY = 'bp.draft12.mode';
+try { var savedMode = localStorage.getItem(MODE_KEY); if (savedMode === 'each' || savedMode === 'group') document.querySelector('input[name=mode][value=' + savedMode + ']').checked = true; } catch (e) {}
+function prefixOf(r) {
+  if (!r.custom) return r.prefix || '';
+  for (var i = 0; i < PV.templates.length; i++) if (PV.templates[i].gid === r.templateGid) return PV.templates[i].prefix || '';
+  return '';
+}
+var PFX_COLOR = { 'A - ': '#3C78D8', 'D - ': '#93C47D', 'CQ - ': '#E06666', 'NQ - ': '#E06666' };
 
 google.script.run.withSuccessHandler(onInit).withFailureHandler(function (e) {
   $('loading').hidden = true; showErr('Could not start: ' + (e && e.message || e));
@@ -185,6 +197,7 @@ $('loadBtn').addEventListener('click', function () {
 Array.prototype.forEach.call(document.querySelectorAll('input[name=mode]'), function (r) {
   r.addEventListener('change', function () {
     if (rows.some(function (x) { return x.custom; }) && !confirm('Changing this removes the tabs you added yourself. Continue?')) { return; }
+    try { localStorage.setItem(MODE_KEY, mode()); } catch (e) {}
     runPreview();
   });
 });
@@ -206,11 +219,12 @@ function templateOptions(sel) {
 // Names that are empty, too long, or repeated (or already used by an existing tab).
 function problemOf(i) {
   var r = rows[i]; if (!r.on) return '';
-  var n = r.name.trim(), low = n.toLowerCase();
+  var n = r.name.trim(), low = (prefixOf(r) + n).toLowerCase();
   if (!n) return 'Give this tab a name.';
-  if (n.length > 100) return 'Names stop at 100 characters.';
+  if (n.length > 60) return 'Names stop at 60 characters.';
+  if (/[\[\]:*?\/\\]/.test(n)) return 'Tab names can’t use [ ] : * ? / or \\.';
   if (PV.existing.some(function (e) { return e.toLowerCase() === low; })) return 'A tab with this name already exists.';
-  for (var j = 0; j < rows.length; j++) if (j !== i && rows[j].on && rows[j].name.trim().toLowerCase() === low) return 'Another new tab has this name.';
+  for (var j = 0; j < rows.length; j++) if (j !== i && rows[j].on && (prefixOf(rows[j]) + rows[j].name.trim()).toLowerCase() === low) return 'Another new tab has this name.';
   if (!r.templateGid) return 'No template tab chosen.';
   return '';
 }
@@ -220,7 +234,8 @@ function render() {
   rows.forEach(function (r, i) {
     var bad = problemOf(i);
     h += '<div class="rowx' + (bad ? ' bad' : '') + '"><div class="nm"><input type="checkbox" data-i="' + i + '" class="on"' + (r.on ? ' checked' : '') + (r.exists || r.noTemplate ? ' disabled' : '') + ' aria-label="Create this tab">' +
-      '<input class="inp nmi" data-i="' + i + '" type="text" maxlength="100" value="' + esc(r.name) + '" aria-label="Tab name"></div>';
+      (prefixOf(r) ? '<span class="pfx" style="border-left-color:' + PFX_COLOR[prefixOf(r)] + '" aria-hidden="true">' + esc(prefixOf(r).replace(/ - $/, '')) + ' -</span>' : '') +
+      '<input class="inp nmi" data-i="' + i + '" type="text" maxlength="60" value="' + esc(r.name) + '" aria-label="Tab name' + (prefixOf(r) ? ' (after the letters ' + esc(prefixOf(r).replace(/ - $/, '')) + ')' : '') + '"></div>';
     if (r.custom) {
       h += '<p class="m sh">Copy of <select class="sel tsel" data-i="' + i + '" style="width:auto;min-height:30px">' + templateOptions(r.templateGid) + '</select></p>';
     } else if (r.exists) {
@@ -242,7 +257,7 @@ function render() {
     t.addEventListener('input', function () { rows[+t.dataset.i].name = t.value; updateSummary(); });
     t.addEventListener('change', render);
   });
-  Array.prototype.forEach.call(document.querySelectorAll('#rows .tsel'), function (s) { s.addEventListener('change', function () { rows[+s.dataset.i].templateGid = s.value; updateSummary(); }); });
+  Array.prototype.forEach.call(document.querySelectorAll('#rows .tsel'), function (s) { s.addEventListener('change', function () { rows[+s.dataset.i].templateGid = s.value; render(); }); });
   Array.prototype.forEach.call(document.querySelectorAll('#rows .show'), function (b) { b.addEventListener('click', function () { rows[+b.dataset.i].open = !rows[+b.dataset.i].open; render(); }); });
 
   var skipNote = [];
@@ -266,26 +281,30 @@ function updateSummary(skipNote) {
 $('addBtn').addEventListener('click', function () {
   if (!PV.templates.length) { showErr('This settings table has no template tab to copy.'); return; }
   customN++;
-  rows.push({ key: 'custom' + customN, name: '', tool: '', templateGid: PV.templates[0].gid, templateName: PV.templates[0].name, count: 0, activities: [], on: true, exists: false, noTemplate: false, custom: true });
+  rows.push({ key: 'custom' + customN, name: '', tool: '', templateGid: PV.templates[0].gid, templateName: PV.templates[0].name, count: 0, activities: [], ids: [], titles: [], on: true, exists: false, noTemplate: false, custom: true });
   render();
   var inputs = document.querySelectorAll('#rows .nmi'); inputs[inputs.length - 1].focus();
 });
 
 $('createBtn').addEventListener('click', function () {
   var tabs = [];
-  rows.forEach(function (r) { if (r.on) tabs.push({ name: r.name.trim(), templateGid: r.templateGid }); });
+  rows.forEach(function (r) { if (r.on) tabs.push({ name: r.name.trim(), prefix: prefixOf(r), templateGid: r.templateGid, ids: r.ids || [], titles: r.titles || [] }); });
   if (!tabs.length) return;
   $('createBtn').disabled = true; $('spin').hidden = false; showErr('');
   google.script.run.withSuccessHandler(function (r) {
     $('spin').hidden = true;
     var h = '<div class="note"><b>' + r.created.length + ' tab' + (r.created.length === 1 ? '' : 's') + ' created.</b><ul>' +
-      r.created.map(function (c) { return '<li><a href="' + esc(c.url) + '">' + esc(c.name) + '</a></li>'; }).join('') + '</ul>Fill the tabs in by hand, then run Deploy Settings Tables to link them.</div>';
+      r.created.map(function (c) { return '<li><a href="' + esc(c.url) + '">' + esc(c.name) + '</a></li>'; }).join('') + '</ul>' +
+      (r.links.added + r.links.replaced ? (r.links.added + r.links.replaced) + ' activit' + (r.links.added + r.links.replaced === 1 ? 'y' : 'ies') + ' linked to their tab. ' : '') +
+      (r.links.kept ? r.links.kept + ' already had a link, kept as it was. ' : '') +
+      'Fill the tabs in by hand. Use Deploy Settings Tables for any tab you make yourself.</div>';
+    if (r.links.problems.length) r.warnings = r.warnings.concat(r.links.problems);
     if (r.warnings.length) h += '<div class="err" style="background:#fff4ce;color:#5c4400;border-color:#7a5c00"><b>Please check</b><ul>' + r.warnings.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
     if (r.skipped.length) h += '<div class="err"><b>Not created</b><ul>' + r.skipped.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
     $('result').innerHTML = h;
     google.script.run.withSuccessHandler(function (t) { renderTable(t, 'Settings table.'); runPreview2(); }).loadSettingsTable11(tableId);
   }).withFailureHandler(function (e) { $('spin').hidden = true; updateSummary(); showErr(e && e.message || e); })
-    .applyDraft12({ tableId: tableId, tabs: tabs });
+    .applyDraft12(withChosen({ tableId: tableId, tabs: tabs, link: $('linkBox').checked, replace: $('replaceBox').checked }));
 });
 
 // Re-read after creating, without clearing the result message.
