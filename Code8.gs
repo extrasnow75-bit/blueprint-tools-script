@@ -5,7 +5,7 @@
 // registrar's academic calendar, and optionally inserts unnumbered Spring
 // Break / Thanksgiving Break modules.
 // ------------------------------------------------------------
-// Last updated on 2026-09-07 at 19:51 MDT
+// Last updated on 2026-12-07 at 18:25 MST
 // ------------------------------------------------------------
 //
 // Split out of the "Add Module Titles & Module Dates (Beta)" tool — see project
@@ -23,6 +23,9 @@
 //   scanDevelopmentHeadings7_,
 //   MODULE_PREFIX_RE_7                    (Code9.gs — they used to live in
 //     Code7.gs and moved with the title half when that file was deleted)
+//   HEADER_CHIP_GAP, applySmartChips_     (Code16.gs: the holiday text header's chip)
+//   DISPLAY_CHOICE_DEFAULT, applyDueHeaderBorders, _fmt, zeroIndent_,
+//   DUE_SPACE_BEFORE/AFTER, RIGHT_INDENT, DEEP_BLUE, FONT, RED (Code.gs)
 // The START_PLACEHOLDER_7 / END_PLACEHOLDER_7 constants are defined below, in
 // this file, but their consumer classifyHeading7_ is the Code9.gs one.
 // ============================================================
@@ -35,7 +38,7 @@
 // tool writes a field ONLY where its placeholder is still present, which is
 // what makes "skip and report" work without ever clobbering a designer's own
 // text. classifyHeading7_ (Code9.gs) reads these to compute dateIsPlaceholder.
-var BP_VER_Code8 = '2026-09-07 19:51';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code8 = '2026-12-07 18:25';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var START_PLACEHOLDER_7 = 'start date';
 var END_PLACEHOLDER_7   = 'end date';
@@ -96,11 +99,13 @@ var HOLIDAY_SPECS_8 = {
   }
 };
 
-// The developer instruction that rides under a holiday module's heading. The
-// lead is bold red — it is a note TO the course developer, not course content —
-// and the quoted sentence is the text they are being asked to place.
-var HOLIDAY_NOTE_LEAD_8 = 'Add a text header that reads,';
-var HOLIDAY_NOTE_BODY_8 = ' “Nothing is due this week. Enjoy your time off!”';
+// The text header under a holiday module's heading, built like every other
+// Blueprint header: a blue Heading 3 with blue rules above and below, and a
+// "Text Header Display" chip set to "Display header as:" (Greg, 2026-12-07).
+// It replaces the old bold-red "Add a text header that reads, …" instruction.
+//
+//   Nothing is due this week. Enjoy your time off!\t\t{Display header as:}
+var HOLIDAY_HEADER_8 = 'Nothing is due this week. Enjoy your time off!';
 
 // What a holiday heading carries when the user asked for no dates, or none
 // could be found. Deliberately the template's own placeholder wording, so a
@@ -996,24 +1001,28 @@ function insertHolidayModules8_(devBody, headings, requests, overwriting) {
     var at   = next ? devBody.getChildIndex(next) : devBody.getNumChildren();
 
     // Built last-first at a FIXED index so they land in reading order: heading,
-    // note, then a blank paragraph separating this block from what follows.
+    // text header, then a blank paragraph separating this block from what follows.
     var spacer = devBody.insertParagraph(at, '');
     spacer.setHeading(NORMAL);
     zeroIndent_(spacer);
 
-    var note = devBody.insertParagraph(at, HOLIDAY_NOTE_LEAD_8 + HOLIDAY_NOTE_BODY_8);
-    note.setHeading(NORMAL);
+    // The text header, written as text with the choice after two tabs; the
+    // chip pass in applyModuleDates8 turns the choice into a dropdown chip and
+    // the border pass adds the blue rules. Same look as Code.gs's headers.
+    var choice = DISPLAY_CHOICE_DEFAULT;
+    var note = devBody.insertParagraph(at, HOLIDAY_HEADER_8 + HEADER_CHIP_GAP + choice);
+    note.setHeading(DocumentApp.ParagraphHeading.HEADING3);
+    note.setSpacingBefore(DUE_SPACE_BEFORE);
+    note.setSpacingAfter(DUE_SPACE_AFTER);
+    note.setIndentEnd(RIGHT_INDENT);
     zeroIndent_(note);
     var noteText = note.editAsText();
-    noteText.setFontFamily(FONT);
-    noteText.setFontSize(11);
-    noteText.setBold(false);
-    noteText.setItalic(false);
-    noteText.setForegroundColor(BLACK);
-    // The lead is an instruction to the course developer, not course content —
-    // same bold-red convention the tool suite uses everywhere else for that.
-    noteText.setBold(0, HOLIDAY_NOTE_LEAD_8.length - 1, true);
-    noteText.setForegroundColor(0, HOLIDAY_NOTE_LEAD_8.length - 1, RED);
+    _fmt(noteText, { font: FONT, size: 15, bold: true, italic: false, color: DEEP_BLUE });
+    var cStart = HOLIDAY_HEADER_8.length + HEADER_CHIP_GAP.length, cEnd = cStart + choice.length - 1;
+    noteText.setFontSize(cStart, cEnd, 11);
+    noteText.setBold(cStart, cEnd, false);
+    noteText.setItalic(cStart, cEnd, true);
+    noteText.setForegroundColor(cStart, cEnd, RED);
 
     var head = devBody.insertParagraph(at, spec.name + spec.emoji + ' (' + range + ')');
     // setAttributes carries HEADING across with everything else, but it is set
@@ -1106,6 +1115,17 @@ function applyModuleDates8(params) {
   var holidayResult =
     insertHolidayModules8_(devBody, headings, params && params.holidays, overwriting);
 
+  // New holiday text headers need two passes through the Docs service, after
+  // the edits are saved: blue rules above and below (Code.gs) and the
+  // "Display header as:" dropdown chip (Code16.gs). Both are cosmetic and
+  // never fail the run; the chip pass returns a note when it could not finish.
+  var chipNote = '';
+  if (holidayResult.added.length > 0) {
+    var docId = doc.getId();
+    applyDueHeaderBorders(doc, null, [HOLIDAY_HEADER_8.toLowerCase()]);   // saves and closes
+    chipNote = applySmartChips_(docId, null);
+  }
+
   Logger.log('applyModuleDates8: %s filled in, %s overwritten, %s preserved, %s unsupported, ' +
              '%s holiday module(s) added, %s holiday module(s) re-dated.',
              filledIn, overwritten, preserved.length, unsupported.length,
@@ -1143,5 +1163,6 @@ function applyModuleDates8(params) {
     for (var u = 0; u < unsupported.length; u++) lines.push('  • ' + unsupported[u]);
   }
 
+  if (chipNote) lines.push('', chipNote);
   return lines.join('\n');
 }
