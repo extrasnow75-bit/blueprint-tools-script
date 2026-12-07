@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar12.html | Last updated on 2026-12-08 at 00:30 MST
+<!-- Blueprint Tools — Sidebar12.html | Last updated on 2026-12-08 at 01:00 MST
 
      UI for "Draft Settings Tables" (Code12.gs). Built to
      docs/dev-handoff/mockups/DraftTabs.png. Flow: find the settings table, pick
@@ -79,7 +79,7 @@
 <div id="err" class="err" hidden role="alert"></div>
 
 <div id="app" hidden>
-  <p class="sec">Tab to use</p>
+  <p class="sec">Blueprint tab to use</p>
   <select class="sel" id="devTab" aria-label="Tab that holds the activities"></select>
   <p class="m sh" id="tabNote"></p>
   <div id="otherBox" hidden>
@@ -97,7 +97,7 @@
 
   <div id="body" hidden>
     <hr>
-    <p class="sec">How many tabs?</p>
+    <p class="sec">How many settings tabs?</p>
     <label class="radio"><input type="radio" name="mode" value="group" checked><span><b>Group similar activities (recommended)</b><i>Activities of one type with similar titles share a tab, such as every Module Quiz.</i></span></label>
     <label class="radio"><input type="radio" name="mode" value="each"><span><b>One tab per activity</b><i>Every activity gets its own tab, named for its module, such as “Module 1 Quiz”.</i></span></label>
 
@@ -204,7 +204,7 @@ Array.prototype.forEach.call(document.querySelectorAll('input[name=mode]'), func
 });
 
 function runPreview() {
-  showErr(''); if (!$('devTab').value) { $('loading').hidden = true; showErr('Pick the tab to use first (the “Tab to use” box above).'); return; } $('result').innerHTML = ''; $('loading').textContent = 'Reading the tab…'; $('loading').hidden = false;
+  showErr(''); if (!$('devTab').value) { $('loading').hidden = true; showErr('Pick the tab to use first (the “Blueprint tab to use” box above).'); return; } $('result').innerHTML = ''; $('loading').textContent = 'Reading the tab…'; $('loading').hidden = false;
   google.script.run.withSuccessHandler(function (p) {
     $('loading').hidden = true; PV = p; customN = 0;
     rows = p.proposals.map(function (x) { x.on = !x.exists && !x.noTemplate; x.custom = false; x.open = false; return x; });
