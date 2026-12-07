@@ -297,6 +297,7 @@ Current scopes: `documents`, `drive` (added 2026-11-02 for Setup Assistant; Greg
 | Deploy Settings Tables | Read the settings table's tab names. Writes only to the blueprint. | Sheets (read-only is enough) |
 | Development Status Check | Read settings-table tabs and the "Check when settings are finalized:" checkboxes. Save the report to a new blueprint tab (no new scope). Save it to a new Google Doc in the blueprint's folder (**see below**). | Sheets (read-only); Drive for the new-Doc option |
 | Blueprint Tools Version Check | Fetch the manifest from GitHub (`script.external_request`, already present). Same export options as the Status Check. | Drive for the new-Doc option only |
+| Set Up Gemini Notebook (`Code17`) | Read events on the Course Design and Development Schedule calendar. | `calendar.readonly` (**approved by Greg 2026-11-20, added**) |
 
 **Shared decision, "save to a new Google Doc in the same folder":** the Status Check and the Version Check both offer it, so one scope decision covers both. A new Doc is created in My Drive and moving it into the blueprint's folder very likely needs a broader Drive permission than read-only metadata. Not verified. Test it. If it needs a broad Drive scope, tell Greg plainly and offer to drop the option and keep only "new tab in the blueprint" (which needs no new scope).
 
@@ -451,3 +452,79 @@ Greg's plan document describes a Gemini Notebook "project work station" per proj
 4. Tool 3 (Draft Settings Tables, `Code12`), then tool 4 (Development Status Check, `Code13`), then tool 5 (Version Check, `Code14`).
 5. Setup-data tool (section 11) can start once Greg supplies the sheet and answers; it shares the Sheets scope decision and may come earlier than tool 3.
 6. Ownership tool (section 12) after its spike.
+
+## 15. Set Up Gemini Notebook (`Code17.gs` / `Sidebar17.html`) — built 2026-11-20, not yet run in Apps Script
+
+Renamed from "What Week Is This Project In?" at Greg's request (2026-11-20). Gemini Notebook has no API for Workspace accounts, so the tool builds a **checklist of sources** the IDC adds by hand (Add sources → Drive), with an "Open Gemini Notebook" button. Read-only; writes nothing. Sidebar, top to bottom:
+
+1. **Steps + Open Gemini Notebook button.**
+2. **Design-cycle week** (below). Fails on its own without hiding the lists.
+3. **From the project folder:** the Blueprint's parent folder **and all subfolders** (Greg, 2026-11-20: use Drive, not Dashboard links, because the tool may run before the Dashboard is linked). Shortcuts are followed. Offered types (Greg's choice): Google Docs, Slides, Sheets, PDFs, Word. Everything else is under "Can't be added as sources". Cap: `MAX_PROJECT_FILES_17` (500). Grouped by subfolder; the Blueprint is first.
+4. **Reference documents:** read live from Greg's "How To Set Up And Use a Project Work Station" doc (`WORKSTATION_DOC_ID_17`), per Greg's choice to keep the list there. Level-1 bullets = categories; linked bullets under an "Automate …" or "Add Google Drive shortcuts …" line = documents; "Manually add …" sections are skipped; unlinked items show "No link yet". Each linked file is checked for access and type. A reference doc that is also in the project folder is listed once. Non-Drive links (e.g. Confluence) show as "add as a website". **Every user needs view access to that doc.**
+5. Checkboxes only cross items off on screen; nothing is saved.
+
+As of 2026-11-20 the work station doc yields 6 linked references and 8 "no link yet" (responsibilities doc, example Gantt chart, kickoff email template, 3 QM items, assignment templates, program specs doc).
+
+**Open question for Greg:** keep the checklist only in the sidebar (current), or also save it as a Google Doc in the user's own Drive so they can come back to it?
+
+- **Spellings accepted:** "Fall Cycle 1", "F1", "Fall1", "Fall 1", "FA 01", "Sp2", "Su 1", "Fall 2026 Cycle 1", with or without dates ("August 31", "Aug 31", "08/31/26"). A lone "S" means Spring or Summer, so a date decides. Term + cycle that disagree with the date → the tool stops and explains instead of guessing.
+- **Calendar event titles it relies on:** `<Term> Cycle <n>: Week <n> (<Phase>)`, all-day Mon–Fri. If the calendar's naming changes, update the regex in `buildCycleInstances17`.
+- **Each user must have the calendar** under "Other calendars"; otherwise the sidebar shows the calendar ID to subscribe with.
+- **Tested** only outside Apps Script (Node, mock calendar built from the Multi-Semester List cycle dates): 21 spellings, weekend "between weeks" case. Greg: run it on the CS 321 GAS-test Blueprint copy.
+- **Same tool, earlier numbering:** also on the private repo branch `claude/pensive-heisenberg-4u7iu9` as `Code11.gs` (numbered before this branch's plan was known). This branch's `Code17` is the copy to keep.
+- **To do: use the LIVE Multi-Semester List.** When Greg has the live Google Sheet, put its ID in `MULTI_SEMESTER_SHEET_ID_17`. Use it to cross-check a project's term/cycle by course code and to supply QA and Build start dates (they join mid-cycle) for a future Gantt chart tool. The copy reviewed 2026-11-20 was an .xlsx snapshot dated 11/02/2026: Apps Script can't read it directly and it goes stale.
+- **Possible next tools built on this:** a per-project Gantt chart generated from the calendar weeks (+ role windows from the Multi-Semester List); reading the Dashboard's document links for the notebook "work station" idea (section 13).
+
+### 15a. KB Copy Job (prototype, `kb-copy-job/`) — built 2026-11-20, not yet run
+
+A **separate** Apps Script project (bound to a private control Sheet Greg owns), not part of the Blueprint Tools script and not numbered. It copies Knowledge Base (Confluence Cloud, `boisestateecampus.atlassian.net`) pages into Google Docs in `15_H0_97_6ZqU-Pi8nW79PSf2_ARNtxzz` ("Gemini Notebook Project Work Station Stuff"), nightly via a time trigger, so Set Up Gemini Notebook can offer them as sources. Setup steps: `kb-copy-job/README.md`.
+
+- **Token:** one Atlassian API token (scoped, `read:page:confluence`), stored only in Greg's User Properties for that script. Never in code (this repo is public), the Sheet, or logs. IDCs never need it. Greg confirmed 2026-11-20 that he can create tokens (both classic and scoped buttons present).
+- **Pages:** Confluence links in the work station doc + column A of the Sheet's "Pages to copy" tab. As of 2026-11-20 the work station doc has none; Greg will add them.
+- **Copies:** one Doc per page, same file ID on every refresh (Drive v3 `Files.update` with an HTML upload), only rewritten when the page version changes. Description `confluence-page-id: <id>` is how `Code17` matches a Confluence link to its copy (`listKbCopies17_`). Images are replaced by a placeholder.
+- **API:** Confluence REST v2 `GET /wiki/api/v2/pages/{id}?body-format=view` (falls back to `export_view`, then `storage`). Scoped tokens go through `https://api.atlassian.com/ex/confluence/{cloudId}`; cloud ID comes from the site's public `/_edge/tenant_info`. Classic tokens use the site address. The job tries both and remembers which worked. **Unverified in practice**, especially whether `read:page:confluence` alone allows `body-format=view`; the Test connection item reports the exact problem.
+- **Scopes (that project only):** `spreadsheets.currentonly`, `script.container.ui`, `script.external_request`, `script.scriptapp`, `documents`, `drive`, plus the Drive v3 advanced service.
+- **Blueprint Tools change:** none to scopes. `Code17` reads the copies folder with the existing `drive` scope; IDCs need view access to it.
+- **2026-11-20 findings from Greg (phone):** the knowledge base is **private** (a private-browser tab gets Confluence's "can't find" sign-in page), so Gemini Notebook can't add KB pages as websites; the copy job is required. Gemini Notebook's Add sources menu (mobile app) offers PDF, Audio, Image, Website, YouTube, Copied text, Play Books and Drive, with **no Confluence/Atlassian connector**, and states **"Drive files are auto-synced after import."** Sidebar17's closing tip updated to match (manual sync only as a fallback). Recommended the copies folder's sharing be changed from "anyone with the link" to an eCampus group or Boise State only.
+
+### 15b. Signed agreement (added to `Code17` 2026-11-21, not yet run)
+
+Set Up Gemini Notebook now finds the project's **Online Course Design & Development Agreement** (signed by the faculty developer). Agreements are not in the project folder and their location varies (Greg: the example he shared was his own copy, so its folder means nothing), so the tool **searches all of Drive the user can open**: name containing the course code (from the Dashboard title via `findDashboardTitle10_`, else the Blueprint's name) and text containing "Development Agreement"; Google Docs and PDFs only; Blueprints excluded. Ranking: term in "Agreement for <Term> <Year>" matching the Blueprint's design cycle, then an original over a "Copy of", then a Google Doc, then most recently changed. Shown as its own "Signed agreement" section with a **short note** that it contains the faculty developer's Boise State ID and contact details (softened 2026-11-22: Greg says notebooks are normally seen only by the IDC and the faculty developer; the note now says that's fine and to remove the source before sharing the notebook more widely). If the term doesn't match the cycle, a note says so. Other candidates are listed collapsed. Not found → plain message (named differently or no access).
+
+- Example name pattern (from Greg's copy): `CS 331-Shane Panter-Faculty Course Design …`. **Confirmed by Greg 2026-11-21: IDCs can open the originals.** Still unconfirmed: the originals' full names.
+- Pure helpers tested in Node: `parseCourseCode17`, `nameMatchesCourse17`, `agreementTerm17`, `rankAgreements17`.
+- **Privacy note for Greg:** his copy of the CS 331 agreement sits in the work station folder, which was link-shared ("anyone with the link") on 2026-11-20.
+- Pickers (Drive / Confluence) were considered and **dropped by Greg** 2026-11-21.
+
+### 15c. Program Canvas specifications (added to `Code17` 2026-11-22, not yet run)
+
+Program courses follow a program's "Canvas Specifications" doc; faculty courses and some programs have none (Greg). Order:
+1. **Dashboard link** on the "Program Canvas Specifications" line (`findDashLabel10_`) → used as-is ("linked on the Dashboard").
+2. Otherwise **Drive search** `title contains 'Canvas Spec'` (Docs, Slides, Sheets, PDF, Word), skipping names starting Archive / Copy of / Old or containing template / example / sample / draft. `rankSpecs17` matches the course prefix as a whole word (`RESPCARE Canvas Specifications`, `Canvas Specifications - BUSMGT, …`, `BAS/IPS …`), words of the program title read from the signed agreement's "Program Title (if applicable)" row (`agreementProgram17`; "Canvas Specifications - Public Service"), or the program title's initials (`ODP`, `BAS`). Shown as "best match" with a prompt to check it and link it on the Dashboard; others collapsed.
+3. If the Dashboard's **Project Type** contains "Faculty Course", no pick is made ("no program specifications are expected"); any matches are offered collapsed.
+
+Greg's naming examples (screenshot 2026-11-22): RESPCARE / IMGSCI / ODP / BAS/IPS / GENCOUN Canvas Specifications, "Canvas Specifications - Public Ser…", "Canvas Specifications - BUSMGT,…", "BAS/IPS Canvas Specifications For…", "Archive - IMGSCI Canvas Specifica…". All tested in Node. The Drive connector used during development could not search Greg's spec docs, so matching is built from the screenshot only.
+
+**Work station doc links (checked 2026-11-22 through the Claude Google connector, which turned out to be signed in as Greg's PERSONAL Gmail account, not his Boise State account, so these results say nothing about IDC access):** opens: quiz formatting, quiz-writing rules, CDD/Maintenance Teams Roles and Responsibilities (Sheet, owner ecampuscdd@), QM+ Review Compilation for Example Use (Sheet). "Not found" (not shared with Greg, or deleted): IDC Quickbase and Ownership Email Template, both Week 14-15 Course Complete emails, Template Activity Directions 2.0, Quality Matters + Standards and Annotations. Greg to check these in his browser. Still unlinked: Example Gantt Chart, QM Review Template, Various assignment templates, Appropriate program specs doc (now covered by 15c).
+
+### 15d. Reference list moved to a Google Sheet (2026-11-22)
+
+Greg: the "How To Set Up And Use a Project Work Station" doc is **planning-only** and will be rewritten, so the tools no longer read it. Both now read the **Gemini Notebook Reference List** Sheet (`REFERENCE_SHEET_ID_17` / `REFERENCE_SHEET_ID` = `1991TCf1UoWGRyl_3YdDR9cBMrdS4eouRhr8tnwpjGz4`, tab `References`, in the work station folder): one row per reference, columns **Category | Name | Notes**, found by header name. **The link is a hyperlink on the Name** (Greg's preference, 2026-11-22). An optional Link column (typed URL or linked text) is still accepted. Rows without a link show "No link yet". Seeded with the 14 entries from the planning doc ("Appropriate program specs doc" dropped; 15c finds specs).
+
+- `Code17`: `readReferenceDocs17_` reads the Sheet (`parseReferenceRows17`, pure, tested); `parseWorkstationList17` and `firstLinkUrl17_` removed. Uses the existing `spreadsheets` scope.
+- Copy job: copies every Knowledge Base link found in that Sheet (plus its own "Pages to copy" tab). Its scopes changed: `spreadsheets.currentonly` → `spreadsheets`; `documents` removed.
+- **Open issue:** the Sheet was created by the Claude connector, which is signed in as Greg's personal Gmail account, so that account owns it. A Boise State–owned copy is better (IDC access, ownership if Greg's personal account changes). If Greg makes a copy under his Boise State account, update both constants to the copy's ID.
+
+### 15e. Sidebar layout: project vs. standard documents (2026-11-22)
+
+Greg asked for project-specific and always-added documents to be separate. `Sidebar17.html` now shows, after the steps and the cycle week: **This project's documents (N)** (project folder incl. the Blueprint, signed agreement, Canvas specifications) and **Standard documents (N)** (the Reference List Sheet, by category). The old wording "Add only the groups this notebook needs" was dropped: standard documents go in every project notebook.
+
+## 16. Gemini Notebook API: findings and personal-account test (2026-11-22)
+
+Read from Google's public discovery document (`https://notebook.googleapis.com/$discovery/rest?version=v1`, revision 20261120). Scopes: `https://www.googleapis.com/auth/notebook`, `.../notebook.readonly`. Methods: `notebooks.create | list | get | patch`, `notebooks.sources.create | get | list`, `media.upload` (`POST /upload/v1/{parent}/sources:upload`, multipart or resumable, max 200 MB). `Source` takes **`textContent` (text/plain or text/markdown) or `webContent` (url)**; uploads take a file. Source states: PROCESSING, ACTIVE, FAILED, DELETING.
+
+**Not offered:** a Google Drive source type (so no auto-syncing Drive sources via the API) and any delete method. Implication for a future "Create my notebook" button: Drive documents would have to be exported (PDF or Markdown) and uploaded as snapshots; re-running would add duplicates, since nothing can be deleted. The manual checklist (Add sources → Drive) stays the better path for live, auto-syncing sources unless Google adds a Drive type. Access: preview, personal accounts only (per the docs found 2026-11-20); no date for Workspace/Education.
+
+**Test script:** `notebook-api-test/` (standalone Apps Script, personal account, linked to a personal Google Cloud project with the API enabled). `runAllTests` lists notebooks, creates a test notebook, then adds: text, a public web page, the test Doc as a PDF upload, the test Doc as Markdown text, and, with the Doc set to "anyone with the link", the Doc as a web page three ways (`/edit` link, `/export?format=txt` link, optional Publish-to-web `/pub` link); then reports each source's state. Greg asked (2026-11-22) about making Drive files public so they work as websites: fine for personal test copies; not recommended for Boise State documents (internet-readable), and web sources are snapshots anyway. `checkSourcesAgain` re-checks later. README has setup steps. Not yet run.
+- 2026-11-22: Greg shared a Gemini-written how-to. Taken from it: send `x-goog-user-project` (now `GCP_PROJECT_ID` in the test), and a 404 means the account has never signed in to Gemini Notebook. Workspace accounts get 403 PERMISSION_DENIED in the preview; organizations are pointed to the separate Gemini Notebook **Enterprise** API. Not taken: its scopes (`https://googleapis.com` is not a scope; `cloud-platform` is unnecessary) and its trigger suggestions.
+

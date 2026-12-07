@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<!-- Blueprint Tools — Sidebar17.html | Set Up Gemini Notebook | Last updated on 2026-11-22 at 12:00 MST -->
+<html lang="en">
+<head>
+  <base target="_top">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 13px;
+      padding: 16px;
+      color: #333;
+      margin: 0;
+    }
+    h3 { color: #0033a0; margin: 0 0 12px; font-size: 15px; }
+    h4 { color: #0033a0; margin: 18px 0 6px; font-size: 13px; }
+    .section { margin-top: 22px; border-top: 3px solid #0033a0; padding-top: 10px; }
+    .section-title { color: #0033a0; font-size: 15px; font-weight: bold; margin: 0 0 4px; }
+    .section-intro { color: #555; font-size: 12px; line-height: 1.4; margin: 0 0 4px; }
+    .section h4:first-of-type { margin-top: 12px; }
+    h5 { color: #444; margin: 10px 0 4px; font-size: 12px; }
+    a { color: #0033a0; }
+    .steps {
+      background: #f3f6fc; border: 1px solid #c9d3ea; border-radius: 4px;
+      padding: 10px 12px; line-height: 1.45;
+    }
+    .steps ol { margin: 6px 0 0; padding-left: 18px; }
+    .open-btn {
+      display: block; text-align: center; margin-top: 10px; padding: 9px;
+      background: #0033a0; color: #fff; border-radius: 4px; text-decoration: none;
+      font-weight: bold;
+    }
+    .open-btn:hover { background: #002070; }
+    .card {
+      border: 1px solid #c9d3ea; border-left: 4px solid #0033a0;
+      border-radius: 4px; padding: 10px 12px; margin-top: 14px;
+    }
+    .cycle { font-size: 12px; color: #555; margin: 0 0 4px; }
+    .headline { font-size: 15px; font-weight: bold; color: #0033a0; margin: 0 0 4px; }
+    .detail { margin: 0; line-height: 1.4; }
+    .muted { color: #555; font-size: 12px; line-height: 1.4; }
+    .note {
+      background: #fff8e1; border: 1px solid #e6c65c; border-radius: 4px;
+      padding: 8px 10px; margin: 8px 0; line-height: 1.4;
+    }
+    .error {
+      background: #fdecea; border: 1px solid #d93025; border-radius: 4px;
+      padding: 8px 10px; line-height: 1.4; color: #5f1410; margin: 6px 0;
+    }
+    ul.src { list-style: none; margin: 0; padding: 0; }
+    ul.src li { padding: 4px 0; border-bottom: 1px solid #eee; line-height: 1.35; }
+    ul.src label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+    ul.src input { margin-top: 2px; flex: none; }
+    .kind { color: #555; font-size: 11px; }
+    li.done a { text-decoration: line-through; color: #555; }
+    li.off { color: #555; }
+    .tag {
+      display: inline-block; font-size: 10px; padding: 0 5px; border-radius: 8px;
+      background: #e8eefb; color: #0033a0; margin-left: 4px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
+    th { text-align: left; color: #444; border-bottom: 2px solid #c9d3ea; padding: 3px; }
+    td { padding: 3px; border-bottom: 1px solid #eee; vertical-align: top; }
+    tr.current td { background: #e8eefb; font-weight: bold; }
+    details summary { cursor: pointer; font-weight: bold; color: #0033a0; margin-top: 8px; }
+    .again-btn {
+      margin-top: 18px; width: 100%; padding: 8px;
+      background: #555; color: white; border: none; border-radius: 4px;
+      font-size: 13px; font-family: Arial, sans-serif; cursor: pointer;
+    }
+    .again-btn:hover { background: #333; }
+    #progress { text-align: center; padding: 30px 0; }
+    .spinner { font-size: 28px; display: inline-block; animation: spin 1.2s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+  </style>
+</head>
+<body>
+  <h3>Set Up Gemini Notebook</h3>
+
+  <div id="progress" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true">⏳</div>
+    <p>Reading the project folder, the reference list, the signed agreement, the Canvas specifications, and the design-cycle calendar…</p>
+  </div>
+
+  <div id="result" aria-live="polite"></div>
+
+  <button class="again-btn" id="again" type="button" style="display:none"
+          onclick="run()">Check again</button>
+
+  <script>
+    function esc(s) {
+      return String(s == null ? '' : s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    var uid = 0;
+
+    // One checklist row. Ticking only crosses it off on screen, to help
+    // the user keep track while adding sources; nothing is saved.
+    function row(name, url, kind, extra) {
+      var id = 'c' + (uid++);
+      return '<li><label for="' + id + '"><input type="checkbox" id="' + id +
+        '" onchange="this.closest(\'li\').classList.toggle(\'done\', this.checked)">' +
+        '<span><a href="' + esc(url) + '" target="_blank" rel="noopener">' + esc(name) +
+        '</a> <span class="kind">' + esc(kind) + '</span>' + (extra || '') +
+        '</span></label></li>';
+    }
+
+    function renderWeek(w) {
+      if (!w || !w.ok) {
+        return '<div class="card"><p class="muted"><strong>Design-cycle week:</strong> ' +
+          esc(w && w.message ? w.message : 'not available') + '</p></div>';
+      }
+      var h = '<div class="card">' +
+        '<p class="cycle">' + esc(w.cycleLabel) + ' · ' + esc(w.cycleDates) +
+        ' · ' + w.totalWeeks + ' weeks</p>' +
+        '<p class="headline">' + esc(w.status.headline) + '</p>' +
+        '<p class="detail">' + esc(w.status.detail) + '</p>';
+      if (w.note) h += '<div class="note">' + esc(w.note) + '</div>';
+      h += '<details><summary>Full cycle schedule</summary><table>' +
+           '<thead><tr><th scope="col">Week</th><th scope="col">Dates</th>' +
+           '<th scope="col">Phase</th></tr></thead><tbody>';
+      w.weeks.forEach(function (x) {
+        h += '<tr' + (x.isCurrent ? ' class="current" aria-current="true"' : '') + '>' +
+             '<td>' + x.week + '</td><td>' + esc(x.dates) + '</td><td>' + esc(x.phase) + '</td></tr>';
+      });
+      return h + '</tbody></table></details></div>';
+    }
+
+    function renderAgreement(a) {
+      var h = '<h4>Signed agreement</h4>';
+      if (!a || !a.ok) return h + '<div class="error">' + esc(a && a.message ? a.message : 'Not available') + '</div>';
+      if (!a.pick) return h + '<p class="muted">' + esc(a.message) + '</p>';
+      var p = a.pick;
+      var termNote = p.termLabel
+        ? (p.termMatches ? '' : '<div class="note">This agreement is for ' + esc(p.termLabel) +
+            (a.target ? ', but the Blueprint\'s design cycle is ' + esc(a.target) : '') +
+            '. Check it\'s the right one.</div>')
+        : '';
+      h += '<ul class="src">' + row(p.name, p.url, p.kind || '',
+             p.termLabel ? '<span class="tag">' + esc(p.termLabel) + '</span>' : '') + '</ul>' + termNote +
+           '<p class="muted">Includes the faculty developer\'s Boise State ID and contact details. ' +
+           'Fine for a notebook shared only with the IDC and the faculty developer; if you later ' +
+           'share the notebook with others, remove this source first.</p>';
+      if (a.others && a.others.length) {
+        h += '<details><summary>Other possible agreements for ' + esc(a.course) + ' (' +
+             a.others.length + ')</summary><ul class="src">';
+        a.others.forEach(function (o) {
+          h += '<li class="off"><a href="' + esc(o.url) + '" target="_blank" rel="noopener">' +
+               esc(o.name) + '</a>' + (o.termLabel ? ' <span class="kind">' + esc(o.termLabel) + '</span>' : '') + '</li>';
+        });
+        h += '</ul></details>';
+      }
+      return h;
+    }
+
+    function renderSpecs(sp) {
+      var h = '<h4>Program Canvas specifications</h4>';
+      if (!sp || !sp.ok) return h + '<div class="error">' + esc(sp && sp.message ? sp.message : 'Not available') + '</div>';
+      if (sp.status === 'linked') {
+        h += '<ul class="src">' + row(sp.pick.name, sp.pick.url, sp.pick.kind,
+               '<span class="tag">linked on the Dashboard</span>') + '</ul>';
+      } else if (sp.status === 'found') {
+        h += '<ul class="src">' + row(sp.pick.name, sp.pick.url, sp.pick.kind,
+               '<span class="tag">best match</span>') + '</ul>' +
+             '<p class="muted">Found by searching Drive (matched on ' + esc(sp.pick.matchedOn) +
+             '). Spec names vary, so check it\'s the right program. Then link it on the ' +
+             'Dashboard\'s "Program Canvas Specifications" line so the next search isn\'t needed.</p>';
+      } else {
+        h += '<p class="muted">' + esc(sp.message) + '</p>';
+      }
+      if (sp.others && sp.others.length) {
+        h += '<details><summary>' + (sp.status === 'found' ? 'Other possible matches' : 'Possible matches') +
+             ' (' + sp.others.length + ')</summary><ul class="src">';
+        sp.others.forEach(function (o) {
+          h += '<li class="off"><a href="' + esc(o.url) + '" target="_blank" rel="noopener">' +
+               esc(o.name) + '</a> <span class="kind">' + esc(o.matchedOn) + '</span></li>';
+        });
+        h += '</ul></details>';
+      }
+      return h;
+    }
+
+    function renderProject(p) {
+      if (!p.ok) return '<h4>Project folder</h4><div class="error">' + esc(p.message) + '</div>';
+      var h = '<h4>Project folder (' + p.files.length + ')</h4>' +
+        '<p class="muted">Folder: <a href="' + esc(p.folderUrl) + '" target="_blank" rel="noopener">' +
+        esc(p.folderName) + '</a>, including subfolders.</p>';
+      if (p.truncated) {
+        h += '<div class="note">This folder is very large, so I stopped after the first ' +
+             'files. Some files may be missing from the list.</div>';
+      }
+      if (!p.files.length) h += '<p class="muted">No Docs, Slides, Sheets, PDFs or Word files found.</p>';
+      var path = null;
+      p.files.forEach(function (f) {
+        if (f.path !== path) {
+          if (path !== null) h += '</ul>';
+          path = f.path;
+          h += '<h5>' + esc(path || 'Main folder') + '</h5><ul class="src">';
+        }
+        h += row(f.name, f.url, f.kind,
+          (f.isBlueprint ? '<span class="tag">this Blueprint</span>' : '') +
+          (f.shortcut ? '<span class="tag">shortcut</span>' : ''));
+      });
+      if (path !== null) h += '</ul>';
+      if (p.unsupported.length) {
+        h += '<details><summary>Can\'t be added as sources (' + p.unsupported.length +
+             ')</summary><ul class="src">';
+        p.unsupported.forEach(function (u) {
+          h += '<li class="off">' + esc(u.name) + ' <span class="kind">' + esc(u.why) +
+               (u.path ? ' · ' + esc(u.path) : '') + '</span></li>';
+        });
+        h += '</ul></details>';
+      }
+      return h;
+    }
+
+    function renderReference(r) {
+      if (!r.ok) return '<div class="error">' + esc(r.message) + '</div>';
+      var total = 0, missing = 0;
+      var h = '';
+      r.groups.forEach(function (g) {
+        h += '<h4>' + esc(g.category) + '</h4><ul class="src">';
+        g.items.forEach(function (it) {
+          if (it.alsoInProject) return;          // already listed above
+          if (it.noLink) {
+            missing++;
+            h += '<li class="off">' + esc(it.name) +
+                 ' <span class="kind">No link yet in the reference list</span></li>';
+          } else if (it.problem) {
+            h += '<li class="off"><a href="' + esc(it.url) + '" target="_blank" rel="noopener">' +
+                 esc(it.name) + '</a> <span class="kind">' + esc(it.problem) + '</span></li>';
+          } else {
+            total++;
+            h += row(it.name, it.url, it.kind || '',
+              it.kbCopy ? '<span class="tag">copy of KB page</span>'
+              : (it.kind === 'Web page' ? '<span class="tag">add as a website</span>' : ''));
+          }
+        });
+        h += '</ul>';
+      });
+      r._count = total;
+      var head = missing
+        ? '<p class="muted">' + missing + ' item' + (missing === 1 ? ' has' : 's have') +
+          ' no link yet. Add links in the <a href="' + esc(r.docUrl) +
+          '" target="_blank" rel="noopener">Gemini Notebook Reference List</a> to include them.</p>'
+        : '';
+      return head + h;
+    }
+
+    function render(r) {
+      document.getElementById('progress').style.display = 'none';
+      var count = (r.project.ok ? r.project.files.length : 0);
+      var h = '<div class="steps"><strong>How to set up the notebook</strong><ol>' +
+        '<li>Open Gemini Notebook and click <strong>Create new notebook</strong>.</li>' +
+        '<li>Click <strong>Add sources → Drive</strong>.</li>' +
+        '<li>Search for or browse to each file below and select it. You can select ' +
+        'several files from the same folder at once.</li>' +
+        '<li>Tick each file here as you add it.</li></ol>' +
+        '<a class="open-btn" href="' + esc(r.notebookUrl) + '" target="_blank" rel="noopener">' +
+        'Open Gemini Notebook</a></div>';
+      h += renderWeek(r.week);
+
+      // Section 1: documents that belong to THIS project.
+      var projectCount = (r.project.ok ? r.project.files.length : 0) +
+        (r.agreement && r.agreement.ok && r.agreement.pick ? 1 : 0) +
+        (r.specs && r.specs.ok && r.specs.pick ? 1 : 0);
+      h += '<section class="section" aria-labelledby="sec-project">' +
+        '<h3 class="section-title" id="sec-project">This project\'s documents (' + projectCount + ')</h3>' +
+        '<p class="section-intro">Different for every project: the Blueprint and the rest of ' +
+        'the project folder, the signed agreement, and the program\'s Canvas specifications.</p>' +
+        renderProject(r.project) + renderAgreement(r.agreement) + renderSpecs(r.specs) +
+        '</section>';
+
+      // Section 2: the same documents for every project notebook.
+      var refHtml = renderReference(r.reference);
+      h += '<section class="section" aria-labelledby="sec-standard">' +
+        '<h3 class="section-title" id="sec-standard">Standard documents (' +
+        (r.reference._count || 0) + ')</h3>' +
+        '<p class="section-intro">The same for every project notebook: eCampus templates, ' +
+        'policies and guidelines from the <a href="' + esc(r.reference.docUrl || '#') +
+        '" target="_blank" rel="noopener">Gemini Notebook Reference List</a>.</p>' +
+        refHtml + '</section>';
+      h += '<p class="muted" style="margin-top:14px">Gemini Notebook says files added from ' +
+           'Drive sync automatically after import. If a source still looks out of date, open ' +
+           'it in the notebook and click the sync button.' +
+           (count > 40 ? ' This project has many files; check that they fit within your ' +
+           'notebook\'s source limit.' : '') + '</p>';
+      document.getElementById('result').innerHTML = h;
+      document.getElementById('again').style.display = 'block';
+    }
+
+    function run() {
+      uid = 0;
+      document.getElementById('result').innerHTML = '';
+      document.getElementById('again').style.display = 'none';
+      document.getElementById('progress').style.display = 'block';
+      google.script.run
+        .withSuccessHandler(render)
+        .withFailureHandler(function (e) {
+          document.getElementById('progress').style.display = 'none';
+          document.getElementById('result').innerHTML =
+            '<div class="error">Something went wrong: ' +
+            esc(e && e.message ? e.message : e) + '</div>';
+          document.getElementById('again').style.display = 'block';
+        })
+        .getNotebookSetup17();
+    }
+
+    run();
+  </script>
+</body>
+</html>
