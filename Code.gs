@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-07 at 17:38 MST
+ * Last updated on 2026-12-07 at 17:51 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-07 17:51';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -47,14 +47,14 @@ const DUE_MARKER_RE = /^\s*due by\b[^.]{0,20}?\bat 11:59 p\.m\. mountain time\b.
 // The placeholder's companion chip, for the case where it is its own paragraph
 // rather than a right-tabbed run on the due-by line.
 const DISPLAY_AS_RE = /display header as/i;
-// A Course Pattern Table row whose Canvas Tool cell says "Text Header" is not
-// an activity. Its Activity cell ("Readings and Multimedia") becomes a Canvas
-// text header, built above the next activity row in every module:
+// A Course Pattern Table row whose cells are merged into one full-width cell
+// ("Module #.1: [Title]") is not an activity but a Canvas text header. It is
+// built above the next activity row in every module, with "#" replaced by the
+// module number:
 //
-//   Readings and Multimedia\t\t{Display header as:}     blue Heading 3, borders
+//   Module 3.1: [Title]\t\t{Display header as:}     blue Heading 3, borders
 //
-// Canvas calls this module item a "Text Header", hence the wording.
-const TEXT_HEADER_CELL_RE = /^\s*text\s*header\b/i;
+// See isTextHeaderRow_.
 // The "Text Header Display" option that means "not decided yet". Headers are
 // built with it unless the sidebar picks one choice for the whole course.
 const DISPLAY_CHOICE_DEFAULT = 'Display header as:';
@@ -279,8 +279,8 @@ function collectTabs(doc) {
  * @returns {Array<{name, tool, rawTool, dueDay, time, textHeaders}>}  `tool` is
  *   null when the cell was blank OR unrecognized and unresolved; `rawTool` keeps
  *   the original cell text so callers can tell those two cases apart.
- *   `textHeaders` lists the "Text Header" rows just above this activity (see
- *   TEXT_HEADER_CELL_RE); they are not activities and take no slot. Header
+ *   `textHeaders` lists the text-header rows just above this activity (see
+ *   isTextHeaderRow_); they are not activities and take no slot. Header
  *   rows with no activity below them are listed in the array's own
  *   `unplacedHeaders` property.
  */
@@ -288,6 +288,9 @@ function parseCoursePattern(body, toolOverrides) {
   const overrides  = toolOverrides || {};
   const activities = [];
   activities.unplacedHeaders = [];
+  activities.textHeaderRows  = [];   // every header row found, for the summary
+  activities.dayFixes        = [];   // misspelled due days read anyway ("By Frday" → Friday)
+  activities.dayUnknown      = [];   // due-day cells that could not be read ("By ??")
   for (const table of body.getTables()) {
     if (table.getNumRows() < 2) continue;
     const headerRow = table.getRow(0);
@@ -308,8 +311,8 @@ function parseCoursePattern(body, toolOverrides) {
       const n    = row.getNumCells();
       const name = actCol < n ? row.getCell(actCol).getText().trim() : '';
       if (!name) continue;
+      if (isTextHeaderRow_(row, actCol, n)) { pendingHeaders.push(name); activities.textHeaderRows.push(name); continue; }
       const rawTool = toolCol < n ? row.getCell(toolCol).getText().trim() : '';
-      if (TEXT_HEADER_CELL_RE.test(rawTool)) { pendingHeaders.push(name); continue; }
       let   tool    = normalizeToolName(rawTool);
       // A non-empty cell we couldn't interpret may have been resolved by the
       // user in the pre-flight panel. Validate the pick against the canonical
@@ -322,7 +325,7 @@ function parseCoursePattern(body, toolOverrides) {
         name,
         tool,
         rawTool,
-        dueDay: parseDueDay(dayCol  < n ? row.getCell(dayCol).getText().trim()  : ''),
+        dueDay: readDueDayCell_(dayCol < n ? row.getCell(dayCol).getText().trim() : '', name, activities),
         time:   timeCol < n ? row.getCell(timeCol).getText().trim() : '',
         textHeaders: pendingHeaders
       });
@@ -331,6 +334,34 @@ function parseCoursePattern(body, toolOverrides) {
     Array.prototype.push.apply(activities.unplacedHeaders, pendingHeaders);
   }
   return activities;
+}
+/**
+ * True when a Course Pattern Table row is a text header: its Activity cell is
+ * merged across the columns beside it, as in the template's
+ * "Module #.1: [Title]" rows. A merged cell has a column span over 1; the cells
+ * it swallowed have a span of 0. An activity row that is simply not filled in
+ * yet has no merged cells, so it is never mistaken for a header.
+ */
+function isTextHeaderRow_(row, actCol, numCells) {
+  try {
+    if (row.getCell(actCol).getColSpan() > 1) return true;
+    // Merged from a column to the left of the Activity column.
+    for (let c = actCol + 1; c < numCells; c++) if (row.getCell(c).getColSpan() !== 0) return false;
+    return numCells > actCol + 1;
+  } catch (e) {
+    return false;   // getColSpan unavailable: treat as an activity, as before
+  }
+}
+/** Reads a Due Day cell, noting misspellings it fixed and cells it could not read. */
+function readDueDayCell_(text, name, activities) {
+  if (!text) return null;
+  const day = parseDueDay(text);
+  if (day) {
+    if (!DAY_ALIASES.some(([re]) => re.test(text))) activities.dayFixes.push(`"${text}" → ${day} (${name})`);
+    return day;
+  }
+  activities.dayUnknown.push(`"${text}" (${name})`);
+  return null;
 }
 // ── PRE-FLIGHT: UNRECOGNIZED TOOL CELLS ───────────────────────────
 /**
@@ -419,7 +450,38 @@ function parseDueDay(text) {
   for (const [re, full] of DAY_ALIASES) {
     if (re.test(text)) return full;
   }
-  return null;
+  return fuzzyDueDay_(text);
+}
+// Common misspellings: "Frday", "Wensday", "Thrusday", "Tusday", "Satruday".
+// A word that starts with the day's first letter and is at most two letter
+// edits away (a swap of two neighbours counts as one) is read as that day.
+// Anything further off ("ZxhHGday", "??") is not a day and is reported.
+const DAY_NAMES_ = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+function fuzzyDueDay_(text) {
+  const words = String(text).toLowerCase().match(/[a-z]{4,}/g) || [];
+  let best = null, bestD = 3;
+  for (const w of words) {
+    for (const day of DAY_NAMES_) {
+      const d = day.toLowerCase();
+      if (w[0] !== d[0]) continue;
+      const dist = dayEditDistance_(w, d);
+      if (dist < bestD) { best = day; bestD = dist; }
+    }
+  }
+  return best;
+}
+// Letter edits between two words: add, remove, change, or swap two neighbours.
+function dayEditDistance_(a, b) {
+  const d = [];
+  for (let i = 0; i <= a.length; i++) { d.push([i]); for (let j = 1; j <= b.length; j++) d[i].push(i ? 0 : j); }
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
 }
 // ── DUE DAY GROUPS ────────────────────────────────────────────────
 function getDueDayGroups(activities) {
@@ -574,7 +636,7 @@ function processModule(body, modNum, activities, params, stats, isNewModule) {
   // never runs either: with the box unticked the module's original markers,
   // and any text headers, are left untouched.
   if (params.doDueHeaders !== false) {
-    placeDueHeaders(body, slotParas, activities, params, stats);
+    placeDueHeaders(body, slotParas, activities, params, stats, modNum);
   }
 }
 // ── GET INDEX AFTER LAST SLOT ─────────────────────────────────────
@@ -970,7 +1032,7 @@ function removeDueMarkers(elements) {
 // A run made while the pattern table's due-day column is still blank — an
 // ordinary mid-build state — would otherwise strip the placeholders and put
 // nothing back.
-function placeDueHeaders(body, slotParas, activities, params, stats) {
+function placeDueHeaders(body, slotParas, activities, params, stats, modNum) {
   const H3 = DocumentApp.ParagraphHeading.HEADING3;
   // hasOwnProperty, not a bare lookup: google.script.run is callable directly,
   // so params.canvasOption can be anything. A bare lookup of "constructor" or
@@ -987,17 +1049,18 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
   const canvasText = Object.prototype.hasOwnProperty.call(CANVAS_TEXT, params.canvasOption)
     ? CANVAS_TEXT[params.canvasOption]
     : DISPLAY_CHOICE_DEFAULT;
-  // In slot order: each due group's header, then any text headers, then the
-  // activity. A due header covers everything to the next one, so it sits
-  // above a text header that starts the same activity.
+  // In slot order, as the Course Pattern Table reads: any text headers (the
+  // table's merged rows above this activity), then the due header that starts
+  // with it, then the activity. "#" in a text header is the module number.
   const dueAt = {};
   for (const g of getDueDayGroups(activities)) dueAt[g.startIndex] = g.day;
   const targets = [];
   for (let i = 0; i < activities.length && i < slotParas.length; i++) {
-    if (dueAt[i]) targets.push({ kind: 'due', label: dueAt[i], targetPara: slotParas[i] });
     for (const name of (activities[i].textHeaders || [])) {
-      targets.push({ kind: 'text', label: name, targetPara: slotParas[i] });
+      const label = modNum ? name.replace(/#/g, String(modNum)) : name;
+      targets.push({ kind: 'text', label: label, targetPara: slotParas[i] });
     }
+    if (dueAt[i]) targets.push({ kind: 'due', label: dueAt[i], targetPara: slotParas[i] });
   }
   // The gate. Also covers a module with fewer slots than the pattern expects:
   // no slot to hang a header on means nothing lands here, so nothing is cleared.
@@ -1306,6 +1369,14 @@ function buildSummary(stats, params, activities, numModules) {
     (doDue && stats.textHeaders > 0) ? `Text headers inserted: ${stats.textHeaders}` : null,
     (doDue && stats.headersRemoved > 0)
       ? `  − ${stats.headersRemoved} old header(s) and marker(s) replaced` : null,
+    (doDue && activities.textHeaderRows && activities.textHeaderRows.length > 0)
+      ? 'Text header rows read from the Course Pattern Table (merged rows): ' +
+        activities.textHeaderRows.map(h => `"${h}"`).join(', ') : null,
+    (activities.dayFixes && activities.dayFixes.length > 0)
+      ? 'Misspelled due days read as: ' + activities.dayFixes.join('; ') : null,
+    (activities.dayUnknown && activities.dayUnknown.length > 0)
+      ? '⚠ Due Day not recognised, so no due-date header for: ' + activities.dayUnknown.join('; ') +
+        '\n   Fix these in the Course Pattern Table.' : null,
     (doDue && activities.unplacedHeaders && activities.unplacedHeaders.length > 0)
       ? '⚠ Text header row(s) with no activity below them in the Course Pattern Table, not built: ' +
         activities.unplacedHeaders.map(h => `"${h}"`).join(', ') : null,
