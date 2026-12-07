@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-11-09 at 14:00 MST
+<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-08 at 02:10 MST
 
      UI for "Development Status Check" (Code13.gs). Setup screen built to
      docs/dev-handoff/mockups/Main.png; results to StatusResultsB.png, in the
@@ -347,7 +347,7 @@ function setView(v) {
 }
 function isReady(a) { return a.stage === 'green' || a.stage === 'purple' || a.stage === 'revised' || a.stage === 'built'; }
 function actRow(a, withModule) {
-  var tag = a.stage ? esc(a.mostly ? 'Mostly ' + a.mostly + (a.waiting && a.waiting.length ? ' — waiting on: ' + a.waiting.join('; ') : '') : LABEL[a.stage]) + ' · ' + a.pct + '%' : '';
+  var tag = a.stage ? esc(a.mostly ? 'Mostly ' + a.mostly + (a.waiting && a.waiting.length ? ', waiting on: ' + a.waiting.join('; ') : '') : LABEL[a.stage]) + ' · ' + a.pct + '%' : '';
   var link = a.link === 'ok' ? ' · ✓ linked' : a.link === 'missing' ? ' · <span class="bad">✕ no settings table link</span>' : (a.tool === 'Page' ? ' · no settings tab needed' : '');
   return '<div class="rowa"><b>' + esc(a.title) + '</b><br><span class="t">' + esc(a.tool || '') + '</span><span class="tag">' + (withModule ? ' · ' + esc(a.module) : '') + link + '</span>' + (tag ? '<br><span class="tag">' + tag + '</span>' : '') + '</div>';
 }
@@ -439,9 +439,9 @@ function render(r) {
     var md = r.media;
     if (!md.found) h += '<p class="m sh">Not checked: ' + esc(md.reason) + '.</p>';
     else {
-      if (md.flagged.length) h += '<div class="alert"><b>' + md.flagged.length + ' completed item' + (md.flagged.length === 1 ? '' : 's') + ' not yet added to the Dev tab</b><ul>' + md.flagged.map(function (i) { return '<li>' + esc(i.type) + ' — ' + esc(i.title) + ' (row ' + i.row + ')</li>'; }).join('') + '</ul><a href="' + esc(md.tabUrl) + '">Go to the Creative Brief tab</a></div>';
+      if (md.flagged.length) h += '<div class="alert"><b>' + md.flagged.length + ' completed item' + (md.flagged.length === 1 ? '' : 's') + ' not yet added to the Dev tab</b><ul>' + md.flagged.map(function (i) { return '<li>' + esc(i.type) + ': ' + esc(i.title) + ' (row ' + i.row + ')</li>'; }).join('') + '</ul><a href="' + esc(md.tabUrl) + '">Go to the Creative Brief tab</a></div>';
       else h += '<div class="alert fine">No completed media is waiting to be added to the Dev tab.</div>';
-      if (md.reverse.length) h += '<div class="warn" style="font-size:12px;border-radius:3px;padding:8px 10px;margin:0 0 10px;background:#fff4ce;color:#5c4400;border:1px solid #7a5c00">Ticked “Link Added to Dev Tab” but no Final Link:<ul>' + md.reverse.map(function (i) { return '<li>' + esc(i.type) + ' — ' + esc(i.title) + '</li>'; }).join('') + '</ul></div>';
+      if (md.reverse.length) h += '<div class="warn" style="font-size:12px;border-radius:3px;padding:8px 10px;margin:0 0 10px;background:#fff4ce;color:#5c4400;border:1px solid #7a5c00">Ticked “Link Added to Dev Tab” but no Final Link:<ul>' + md.reverse.map(function (i) { return '<li>' + esc(i.type) + ': ' + esc(i.title) + '</li>'; }).join('') + '</ul></div>';
       if (md.unknownBox) h += '<p class="m sh">' + md.unknownBox + ' row' + (md.unknownBox === 1 ? '' : 's') + ' had no readable “Link Added” box, so ' + (md.unknownBox === 1 ? 'it was' : 'they were') + ' not checked.</p>';
       h += Object.keys(md.byStatus).filter(function (k) { return k !== 'Cancelled'; }).map(function (k) { return '<div class="kv"><span>' + esc(k) + '</span><b>' + md.byStatus[k] + '</b></div>'; }).join('');
     }
@@ -494,7 +494,7 @@ function render(r) {
       var box = $('repBox');
       box.innerHTML = '<b>Replace these?</b> Their contents will be rewritten with the new report. Anything you added by hand in them will be lost (a Google Doc keeps its version history).<ul>' +
         hits.map(function (x) { return '<li>' + (x.dest === 'tab' ? 'Tab' : 'Google Doc') + ': ' + esc(x.name) + '</li>'; }).join('') + '</ul>' +
-        (hits.length < found.length ? '<p class="m">The other ' + (found.length - hits.length) + ' item(s) have no earlier report, so new ones will be created.</p>' : '') +
+        (hits.length < found.length ? '<p class="m">The other ' + (found.length - hits.length) + (found.length - hits.length === 1 ? ' item has' : ' items have') + ' no earlier report, so ' + (found.length - hits.length === 1 ? 'a new one' : 'new ones') + ' will be created.</p>' : '') +
         '<button class="btn" type="button" id="repGo">Replace and save</button><button class="btn2" type="button" id="repNew" style="margin-top:8px">Add new ones instead</button><button class="linkbtn" type="button" id="repNo">Cancel</button>';
       box.hidden = false;
       $('repGo').addEventListener('click', function () { runJobs(jobs, true); });

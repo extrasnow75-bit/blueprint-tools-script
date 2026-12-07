@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-07 at 17:38 MST
+// Last updated on 2026-12-08 at 02:10 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-08 02:10';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -1103,7 +1103,7 @@ function reportLines13_(r) {
   var L = [], add = function (t, h) { L.push({ text: t, h: h || 0 }); }, bar = function (t, pct) { L.push({ text: t, h: 0, bar: pct }); };
   add('Development Status Check', 1);
   add(r.blueprint + ' · checked ' + r.when + ' · ' + r.totals.activities + ' activities · ' + countText13_(r));
-  if (r.media && r.media.found && r.media.flagged.length) add('ACTION: ' + r.media.flagged.length + ' completed media item(s) have a Final Link but are not ticked “Link Added to Dev Tab”.');
+  if (r.media && r.media.found && r.media.flagged.length) add('ACTION: ' + r.media.flagged.length + ' completed media ' + (r.media.flagged.length === 1 ? 'item has' : 'items have') + ' a Final Link but ' + (r.media.flagged.length === 1 ? 'is' : 'are') + ' not ticked “Link Added to Dev Tab”.');
   if (r.home) {
     add('Home and Syllabus', 2);
     add('Home: ' + regionText13_(r.home, false));
@@ -1134,7 +1134,7 @@ function reportLines13_(r) {
     else add(m.label, 2);
     if (m.time) add('Time: ' + m.time.total + ' (' + (m.time.status.type === 'ok' ? 'within target' : m.time.status.type + ' by ' + m.time.status.diff) + ')' + (r.time ? ' · target ' + r.time.min + ' – ' + r.time.max : ''));
     m.activities.forEach(function (a) {
-      add('• ' + a.title + (a.tool ? ' (' + a.tool + ')' : '') + (a.stage ? ' — ' + stageText13_(a) + ' · ' + a.pct + '%' : '') + (a.link === 'missing' ? ' — NO settings table link' : ''));
+      add('• ' + a.title + (a.tool ? ' (' + a.tool + ')' : '') + (a.stage ? ' · ' + stageText13_(a) + ' · ' + a.pct + '%' : '') + (a.link === 'missing' ? ' · no settings table link' : ''));
     });
   });
   if (r.finalized) {
@@ -1145,8 +1145,8 @@ function reportLines13_(r) {
   if (r.media && r.media.found) {
     add('Media deliverables', 2);
     add(r.media.flagged.length ? 'Completed with a Final Link but not ticked “Link Added to Dev Tab”:' : 'No completed media is waiting to be added to the Dev tab.');
-    r.media.flagged.forEach(function (i) { add('• ' + i.type + ' — ' + i.title); });
-    r.media.reverse.forEach(function (i) { add('• Ticked but no Final Link: ' + i.type + ' — ' + i.title); });
+    r.media.flagged.forEach(function (i) { add('• ' + i.type + ': ' + i.title); });
+    r.media.reverse.forEach(function (i) { add('• Ticked but no Final Link: ' + i.type + ': ' + i.title); });
     Object.keys(r.media.byStatus).forEach(function (k) { if (k !== 'Cancelled') add(k + ': ' + r.media.byStatus[k]); });
   }
   r.notes.forEach(function (n) { add('Note: ' + n); });
@@ -1289,7 +1289,7 @@ function plainLines13_(r, short) {
     Object.keys(T.mostly || {}).forEach(function (k) { L.push(T.mostly[k] + ' activities are mostly ' + k + ' and waiting on a few pieces (' + pctOf13_(T.mostly[k], tot) + ' percent).'); });
   }
   if (r.checks.links) L.push('Settings table links: ' + r.totals.linksPresent + ' of ' + r.totals.linksExpected + ' (' + pctOf13_(r.totals.linksPresent, r.totals.linksExpected) + ' percent).');
-  if (mediaWaiting) L.push(mediaWaiting + ' completed media items are not yet added to the Dev tab.');
+  if (mediaWaiting) L.push(mediaWaiting + ' completed media ' + (mediaWaiting === 1 ? 'item is' : 'items are') + ' not yet added to the Dev tab.');
 
   head('By activity theme');
   var groups = themeGroups13_(r);
