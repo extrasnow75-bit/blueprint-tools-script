@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-08 at 00:55 MST
+ * Last updated on 2026-12-08 at 01:40 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-08 00:55';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-08 01:40';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -100,7 +100,7 @@ function onOpen() {
     // Position 1: sets up the project (links documents, fills in the course
     // identity) before any of the tools below build into the blueprint.
     // See docs/dev-handoff/HANDOFF.md section 3 for the full menu order.
-    .addItem('Setup Assistant',                 'showLinkDocsSidebar10')
+    .addItem('Project Setup Assistant',         'showLinkDocsSidebar10')
     .addSeparator()
     .addItem('Add Activity Titles, Tools, Due Date Headers, & Times', 'showSidebar')
     // Position 2, directly under the tool that creates the headings and slots
