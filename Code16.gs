@@ -2,8 +2,14 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  Code16.gs  |  Smart chips (shared by the tools that edit the Development tab)
  * ================================================================
- * Last updated on 2026-12-07 at 17:38 MST
+ * Last updated on 2026-12-07 at 18:39 MST
  * ================================================================
+ *
+ * NO SIDEBAR16.HTML. This file is not a menu item and has no sidebar of its
+ * own: it is a set of helpers that other tools call (Add Activity Titles,
+ * Deploy Activity Directions, Create Model Module, Design Map → Dev Tab, Add
+ * Module Dates & Holiday Modules, Deploy and Draft Settings Tables, Status
+ * Check). There is no Sidebar16.html, and none is needed.
  *
  * The Blueprint template marks each Canvas item with a tool line whose tool
  * name is a dropdown smart chip from the template's "Tool/Page" list, and marks
@@ -53,7 +59,7 @@
  * missing the text is left as it is and the run summary says so.
  */
 
-var BP_VER_Code16 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code16 = '2026-12-07 18:39';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const CHIP_TOOL_LIST_TITLE = 'Tool/Page';
 const CHIP_ICON_LIST_TITLE = 'Icons';
