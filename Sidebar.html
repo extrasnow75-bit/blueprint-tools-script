@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar.html | Last updated on 2026-12-06 at 12:00 MST -->
+<!-- Blueprint Tools — Sidebar.html | Last updated on 2026-12-07 at 17:34 MST -->
 <html lang="en">
 <head>
   <base target="_top">
@@ -235,14 +235,21 @@
   <p id="timeEstimates-off" class="off-hint" style="display:none;">
     Not in use &mdash; &ldquo;time estimates&rdquo; is unticked in Customize below.
   </p>
-  <label for="canvasOption">Which of the following is correct for this course?</label>
-  <select id="canvasOption" aria-describedby="canvasOption-off">
-    <option value="display">Display Due Date Text Header in Canvas</option>
-    <option value="doNotBuild">Do not build Due Date Text Header in Canvas</option>
-    <option value="unpublished">Build Unpublished Due Day Text Header in Canvas</option>
+  <label for="canvasOption">How should due date and text headers show in Canvas?</label>
+  <select id="canvasOption" aria-describedby="canvasOption-off canvasOption-hint">
+    <option value="choose" selected>Decide later in each header (&ldquo;Display header as:&rdquo;)</option>
+    <option value="display">Display Text Header in Canvas</option>
+    <option value="doNotBuild">Do not build Text Header in Canvas</option>
+    <option value="unpublished">Build Unpublished Text Header in Canvas</option>
   </select>
+  <p id="canvasOption-hint" class="off-hint">
+    Each header gets two dropdown menus: the due day, and how it shows in Canvas.
+    Add a text header (like &ldquo;Readings and Multimedia&rdquo;) by adding a row to
+    the Course Pattern Table with <em>Text Header</em> in the Canvas Tool column.
+    It is built above the row below it.
+  </p>
   <p id="canvasOption-off" class="off-hint" style="display:none;">
-    Not in use &mdash; &ldquo;Due by&hellip;&rdquo; markers is unticked in Customize below.
+    Not in use &mdash; &ldquo;Due by&hellip;&rdquo; markers and text headers is unticked in Customize below.
   </p>
   <!-- Pre-flight: Canvas Tool cells the script couldn't interpret. Populated on
        load by scanCoursePatternTools(); stays hidden when everything parses.
@@ -268,9 +275,9 @@
 
   <!-- Customize. Every box ships ticked, so the default run is exactly what it
        was before this panel existed. Unticking is the ONLY way to preserve the
-       template's Select Day / Display header as dropdown chips, which this
-       tool does not recreate once they are gone. The Select Tool chip is kept:
-       it is set to the right tool (SmartChips.gs). -->
+       template's placeholder due-by headers exactly as they are. Rebuilt
+       headers get their Due Days and Text Header Display chips back
+       (Code16.gs), as tool names get their Tool/Page chip. -->
   <details id="customize">
     <summary>Customize <span id="cz-count"></span></summary>
     <p class="cz-intro">The following items will be added/modified:</p>
@@ -290,17 +297,18 @@
       </div>
       <div class="cz-row">
         <input type="checkbox" id="cz-due" checked>
-        <label for="cz-due">&ldquo;Due by&hellip;&rdquo; markers</label>
+        <label for="cz-due">&ldquo;Due by&hellip;&rdquo; markers and text headers</label>
       </div>
     </div>
   </details>
 
   <p class="warn-note">
-    <strong>Note:</strong> to add &ldquo;Due by&hellip;&rdquo; markers, this tool
-    deletes the template&rsquo;s original dropdown menus (<em>Select Day</em> and
-    <em>Display header as</em>). To get them back, copy them from the Blueprint
-    template document. To keep them, untick &ldquo;Due by&hellip;&rdquo; markers in the
-    Customize menu. Canvas tools and icons stay dropdown menus (smart chips).
+    <strong>Note:</strong> each module&rsquo;s &ldquo;Due by&hellip;&rdquo; headers are
+    rebuilt from the Course Pattern Table, with the day and the Canvas display
+    choice as dropdown menus (smart chips). A display choice already picked in a
+    header is kept when &ldquo;Decide later&rdquo; is selected above. To leave the
+    headers exactly as they are, untick &ldquo;Due by&hellip;&rdquo; markers in the
+    Customize menu.
   </p>
 
   <button class="run-btn" id="run-btn" onclick="runScript()"><span aria-hidden="true">▶</span> Run Script</button>

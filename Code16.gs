@@ -2,7 +2,7 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  Code16.gs  |  Smart chips (shared by the tools that edit the Development tab)
  * ================================================================
- * Last updated on 2026-12-06 at 12:00 MST
+ * Last updated on 2026-12-07 at 17:34 MST
  * ================================================================
  *
  * The Blueprint template marks each Canvas item with a tool line whose tool
@@ -13,9 +13,13 @@
  *                                          Discussion, Quiz (Classic), Quiz (New)
  *   {Page}                                 Page has no settings tab
  *   {[Reading Icon]} Required Readings     an icon, anywhere in a paragraph
- *   Due by Monday at …\t\t{Text Header in Canvas}
- *                                          the "Text Header Display" chip at
- *                                          the end of a Heading 3
+ *   Due by {Monday} at …\t\t{Display header as:}
+ *                                          a due-by Heading 3: the day is a chip
+ *                                          from the "Due Days" list, and the
+ *                                          "Text Header Display" chip ends it
+ *   Readings and Multimedia\t\t{Text Header in Canvas}
+ *                                          any other Heading 3 can end with the
+ *                                          "Text Header Display" chip too
  *
  * This matches what the Canvas Extractor writes (docsToolChips.ts, v1.2.0 and
  * the 2026-12 all-tools build for the header chip). The
@@ -29,8 +33,9 @@
  * this:
  *
  *   1. prepareDevTabForEdit_()  — before any DocumentApp edit, turn the
- *      Development tab's Tool/Page and Icons chips back into ordinary text
- *      ("Assignment", "[Reading Icon]"), keeping each chip's own formatting.
+ *      Development tab's Tool/Page, Icons, header and due-day chips back into
+ *      ordinary text ("Assignment", "[Reading Icon]", "Tuesday"), keeping
+ *      each chip's own formatting.
  *      The existing text-based logic then sees every tool line and icon.
  *   2. applySmartChips_()       — after the run is saved, turn tool names and
  *      "[X Icon]" labels into chips again, and bring the text after the tool
@@ -42,13 +47,13 @@
  * Sidebars that only READ the Development tab never change it: they look up a
  * chip's selected tool with chipToolAtChild_() instead.
  *
- * The chips are made from the Development tab's OWN "Tool/Page", "Icons" and
- * "Text Header Display" lists, found by title. Every tab has its own lists with their own random
+ * The chips are made from the Development tab's OWN "Tool/Page", "Icons",
+ * "Text Header Display" and "Due Days" lists, found by title. Every tab has its own lists with their own random
  * ids, so a chip made here is the same as one picked by hand. When a list is
  * missing the text is left as it is and the run summary says so.
  */
 
-var BP_VER_Code16 = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code16 = '2026-12-07 17:34';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const CHIP_TOOL_LIST_TITLE = 'Tool/Page';
 const CHIP_ICON_LIST_TITLE = 'Icons';
@@ -58,6 +63,13 @@ const CHIP_HEADER_LIST_TITLE = 'Text Header Display';
 const HEADER_DISPLAY_OPTIONS = ['Display header as:', 'Text Header in Canvas',
                                 'Do not build in Canvas', 'Unpublished Text Header in Canvas'];
 const HEADER_CHIP_GAP = '\t\t';
+// The day in a "Due by … at 11:59 p.m. Mountain Time" header is a chip from
+// the "Due Days" list. "Select Day" is the template's unset placeholder.
+const CHIP_DAY_LIST_TITLE = 'Due Days';
+const DUE_DAY_OPTIONS = ['Select Day', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
+                         'Friday', 'Saturday', 'Sunday'];
+// The day as text in a due-by header: "Due by " + day + " at 11:59".
+const DUE_DAY_TEXT_RE = /^(\s*due by\s+)(select day|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?=\s+at 11:59\b)/i;
 // The template's look for that chip: 11pt italic, not bold, in the header blue.
 const HEADER_CHIP_LOOK = { italic: true, bold: false, fontSize: { magnitude: 11, unit: 'PT' },
                            foregroundColor: { color: { rgbColor: { red: 0, green: 0.2, blue: 0.627451 } } } };
@@ -103,6 +115,16 @@ const ICON_LABEL_RE = /^\[[A-Za-z][A-Za-z ]*? Icon\]$/;
 function chipIsIconValue_(value) { return ICON_LABEL_RE.test(value || ''); }
 /** One of the "Text Header Display" options. */
 function chipIsHeaderValue_(value) { return HEADER_DISPLAY_OPTIONS.indexOf(value) !== -1; }
+/** One of the "Due Days" options, "Select Day" included. */
+function chipIsDayValue_(value) { return DUE_DAY_OPTIONS.indexOf(value) !== -1; }
+/** A day as written in any case → the option's own spelling, or null. */
+function chipDayOption_(word) {
+  const w = String(word || '').toLowerCase();
+  for (let i = 0; i < DUE_DAY_OPTIONS.length; i++) {
+    if (DUE_DAY_OPTIONS[i].toLowerCase() === w) return DUE_DAY_OPTIONS[i];
+  }
+  return null;
+}
 /** A tool name a Tool/Page chip shows, "Select Tool" included. */
 function chipIsToolValue_(value) { return toolLineNames_().indexOf(value) !== -1; }
 
@@ -195,10 +217,10 @@ function chipFindDevTab_(structured, devTabTitle) {
   return null;
 }
 
-/** The tab's "Tool/Page", "Icons" and "Text Header Display" lists: { id, opts: displayValue → optionId }, or null. */
+/** The tab's "Tool/Page", "Icons", "Text Header Display" and "Due Days" lists: { id, opts: displayValue → optionId }, or null. */
 function chipLists_(documentTab) {
   const defs = (documentTab && documentTab.dropdownDefinitions) || {};
-  const out  = { tool: null, icon: null, header: null };
+  const out  = { tool: null, icon: null, header: null, day: null };
   Object.keys(defs).forEach(function (id) {
     const p = defs[id].dropdownDefinitionProperties || {};
     const opts = {};
@@ -206,6 +228,7 @@ function chipLists_(documentTab) {
     if (p.title === CHIP_TOOL_LIST_TITLE && !out.tool) out.tool = { id: id, opts: opts };
     if (p.title === CHIP_ICON_LIST_TITLE && !out.icon) out.icon = { id: id, opts: opts };
     if (p.title === CHIP_HEADER_LIST_TITLE && !out.header) out.header = { id: id, opts: opts };
+    if (p.title === CHIP_DAY_LIST_TITLE && !out.day) out.day = { id: id, opts: opts };
   });
   return out;
 }
@@ -273,6 +296,22 @@ function chipIsHeaderSlot_(el, idx) {
   }
   const prev = elements[idx - 1];
   return !!(prev && prev.textRun && /[\t ]$/.test(prev.textRun.content || ''));
+}
+
+/**
+ * True when the chip at elements[idx] is the day in a due-by Heading 3: a
+ * "Due Days" value with only "Due by " before it.
+ */
+function chipIsDaySlot_(el, idx) {
+  const elements = el.paragraph.elements || [];
+  const value = (elements[idx].dropdown.dropdownProperties || {}).displayValue || '';
+  if (!chipIsHeading3_(el) || !chipIsDayValue_(value)) return false;
+  let before = '';
+  for (let k = 0; k < idx; k++) {
+    if (!elements[k].textRun) return false;
+    before += elements[k].textRun.content || '';
+  }
+  return /^\s*due by\s+$/i.test(before);
 }
 
 /** The template's header-chip look, on top of whatever else the text carried. */
@@ -349,8 +388,9 @@ function chipApplyEdits_(docId, tabId, edits) {
 /**
  * Call at the start of any tool that EDITS the Development tab, in place of
  * DocumentApp.getActiveDocument(). Turns the tab's Tool/Page chips (at the
- * start of a line), Icons chips and Text Header Display chips (at the end of a
- * Heading 3) back into text, then returns the document,
+ * start of a line), Icons chips, Text Header Display chips (at the end of a
+ * Heading 3) and Due Days chips (the day in a due-by header) back into text,
+ * then returns the document,
  * freshly opened so DocumentApp sees that text.
  *
  * Never fails the run: if the Docs service is unavailable the document is
@@ -395,7 +435,8 @@ function chipsToText_(docId) {
       const isTool = idx === 0 && chipIsToolValue_(value);
       const isIcon = chipIsIconValue_(value);
       const isHeader = chipIsHeaderSlot_(el, idx);
-      if (!isTool && !isIcon && !isHeader) return;
+      const isDay = chipIsDaySlot_(el, idx);
+      if (!isTool && !isIcon && !isHeader && !isDay) return;
       edits.push({ start: e.startIndex, end: e.endIndex, text: value,
                    style: chipCopyStyle_(e.dropdown.textStyle) });
     });
@@ -414,6 +455,8 @@ function chipsToText_(docId) {
  *     and the text after it is brought to the current form when it is one of
  *     the forms this suite writes (hand-written wording is left alone).
  *   • Each "[Name Icon]" label becomes a chip from the tab's "Icons" list.
+ *   • The day in a "Due by … at 11:59 p.m." Heading 3 becomes a chip from
+ *     the tab's "Due Days" list.
  *   • A Text Header Display choice at the end of a Heading 3 ("…\t\tText
  *     Header in Canvas") becomes a chip from the tab's "Text Header Display"
  *     list. Headers this suite wrote before 2026-12 (one space, then the
@@ -427,8 +470,8 @@ function applySmartChips_(docId, devTabTitle) {
   chipReadDisabled_ = true;
   try {
     const r = textToChips_(docId, devTabTitle);
-    Logger.log('applySmartChips_: %s tool chip(s), %s icon chip(s), %s header chip(s), %s tool line(s) reworded.',
-               r.tools, r.icons, r.headers, r.reworded);
+    Logger.log('applySmartChips_: %s tool chip(s), %s icon chip(s), %s header chip(s), %s day chip(s), %s tool line(s) reworded.',
+               r.tools, r.icons, r.headers, r.days, r.reworded);
     const notes = [];
     if (r.noToolList && r.toolLines > 0) {
       notes.push('⚠ The Development tab has no "' + CHIP_TOOL_LIST_TITLE + '" dropdown list, so ' +
@@ -442,6 +485,10 @@ function applySmartChips_(docId, devTabTitle) {
       notes.push('⚠ The Development tab has no "' + CHIP_HEADER_LIST_TITLE + '" dropdown list, so ' +
                  r.headerLabels + ' "Display header as" choice(s) were left as text instead of smart chips.');
     }
+    if (r.noDayList && r.dayLabels > 0) {
+      notes.push('⚠ The Development tab has no "' + CHIP_DAY_LIST_TITLE + '" dropdown list, so ' +
+                 r.dayLabels + ' due day(s) were left as text instead of smart chips.');
+    }
     if (r.unknownIcons.length > 0) {
       notes.push('⚠ Not in the template\'s Icons list, left as text: ' + r.unknownIcons.join(', '));
     }
@@ -454,9 +501,9 @@ function applySmartChips_(docId, devTabTitle) {
 }
 
 function textToChips_(docId, devTabTitle) {
-  const result = { tools: 0, icons: 0, headers: 0, reworded: 0, toolLines: 0, iconLabels: 0,
-                   headerLabels: 0, noToolList: false, noIconList: false, noHeaderList: false,
-                   unknownIcons: [] };
+  const result = { tools: 0, icons: 0, headers: 0, days: 0, reworded: 0, toolLines: 0,
+                   iconLabels: 0, headerLabels: 0, dayLabels: 0, noToolList: false,
+                   noIconList: false, noHeaderList: false, noDayList: false, unknownIcons: [] };
   const structured = Docs.Documents.get(docId, { includeTabsContent: true });
   const tab = chipFindDevTab_(structured, devTabTitle);
   if (!tab) return result;
@@ -465,6 +512,7 @@ function textToChips_(docId, devTabTitle) {
   result.noToolList = !lists.tool;
   result.noIconList = !lists.icon;
   result.noHeaderList = !lists.header;
+  result.noDayList = !lists.day;
   const unknownIcons = {};
 
   const edits = [];
@@ -532,23 +580,26 @@ function textToChips_(docId, devTabTitle) {
       const value = props.displayValue || '';
       const ours  = (lists.tool && props.dropdownDefinitionId === lists.tool.id) ||
                     (lists.icon && props.dropdownDefinitionId === lists.icon.id) ||
-                    (lists.header && props.dropdownDefinitionId === lists.header.id);
+                    (lists.header && props.dropdownDefinitionId === lists.header.id) ||
+                    (lists.day && props.dropdownDefinitionId === lists.day.id);
       if (ours) return;
       const isIcon = chipIsIconValue_(value);
       const isTool = idx === 0 && chipIsToolValue_(value);
-      const isHeader = !isIcon && !isTool && chipIsHeading3_(el) && chipIsHeaderValue_(value);
-      if (!isIcon && !isTool && !isHeader) return;
+      const isDay  = !isIcon && !isTool && chipIsDaySlot_(el, idx);
+      const isHeader = !isIcon && !isTool && !isDay && chipIsHeading3_(el) && chipIsHeaderValue_(value);
+      if (!isIcon && !isTool && !isHeader && !isDay) return;
       const pos = e.startIndex - base;
       if (text.slice(0, pos).slice(-value.length) === value ||
           text.substr(pos + 1, value.length) === value) {
         edits.push({ start: e.startIndex, end: e.endIndex, text: '' });
         return;
       }
-      const list = isIcon ? lists.icon : (isHeader ? lists.header : lists.tool);
+      const list = isIcon ? lists.icon : (isHeader ? lists.header : (isDay ? lists.day : lists.tool));
       if (list && list.opts[value]) {
         edits.push({ start: e.startIndex, end: e.endIndex, listId: list.id,
                      optionId: list.opts[value], style: chipCopyStyle_(e.dropdown.textStyle) });
-        if (isIcon) result.icons++; else if (isHeader) result.headers++; else result.tools++;
+        if (isIcon) result.icons++; else if (isHeader) result.headers++;
+        else if (isDay) result.days++; else result.tools++;
       }
     });
 
@@ -573,6 +624,21 @@ function textToChips_(docId, devTabTitle) {
         // No list to make the chip from: at least use the template's spelling.
         edits.push({ start: start, end: end, text: hd.option,
                      style: chipCopyStyle_(chipStyleAt_(el, start)) });
+      }
+    }
+
+    // ── The day in a due-by header ──
+    // "Due by Tuesday at 11:59 p.m. …" → "Due by {Tuesday} at 11:59 p.m. …",
+    // so the designer can change the day from the template's own list.
+    const dd = chipIsHeading3_(el) ? DUE_DAY_TEXT_RE.exec(text) : null;
+    if (dd) {
+      result.dayLabels++;
+      const day = chipDayOption_(dd[2]);
+      const start = base + dd[1].length;
+      if (lists.day && day && lists.day.opts[day]) {
+        edits.push({ start: start, end: start + dd[2].length, listId: lists.day.id,
+                     optionId: lists.day.opts[day], style: chipCopyStyle_(chipStyleAt_(el, start)) });
+        result.days++;
       }
     }
 

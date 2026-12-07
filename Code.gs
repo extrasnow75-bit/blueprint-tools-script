@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-06 at 12:00 MST
+ * Last updated on 2026-12-07 at 17:34 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-06 12:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-07 17:34';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -47,6 +47,17 @@ const DUE_MARKER_RE = /^\s*due by\b[^.]{0,20}?\bat 11:59 p\.m\. mountain time\b.
 // The placeholder's companion chip, for the case where it is its own paragraph
 // rather than a right-tabbed run on the due-by line.
 const DISPLAY_AS_RE = /display header as/i;
+// A Course Pattern Table row whose Canvas Tool cell says "Text Header" is not
+// an activity. Its Activity cell ("Readings and Multimedia") becomes a Canvas
+// text header, built above the next activity row in every module:
+//
+//   Readings and Multimedia\t\t{Display header as:}     blue Heading 3, borders
+//
+// Canvas calls this module item a "Text Header", hence the wording.
+const TEXT_HEADER_CELL_RE = /^\s*text\s*header\b/i;
+// The "Text Header Display" option that means "not decided yet". Headers are
+// built with it unless the sidebar picks one choice for the whole course.
+const DISPLAY_CHOICE_DEFAULT = 'Display header as:';
 // The Canvas-tool line (2026-11, matching the template and the Canvas
 // Extractor): the tool name is a dropdown smart chip from the Development tab's
 // "Tool/Page" list, followed by "; Link to settings tab" in bold red — except
@@ -201,7 +212,7 @@ function processBlueprint(params) {
   if (activities.length === 0)
     throw new Error('No activities found in the course pattern table.');
   const stats      = { created: 0, deleted: 0, filled: 0, tools: 0, slotsDeleted: 0,
-                       headers: 0, headersRemoved: 0 };
+                       headers: 0, headersRemoved: 0, textHeaders: 0, textHeaderNames: [] };
   const numModules = requested;
   const existing   = countExistingModules(devTab.body);
   for (let m = existing; m > numModules; m--) {
@@ -237,7 +248,7 @@ function processBlueprint(params) {
   // with due headers switched off now completes there instead of erroring at
   // the very end. And with no headers inserted there is nothing new to border.
   const docId = doc.getId();
-  if (doDue) applyDueHeaderBorders(doc, devTab.title);
+  if (doDue) applyDueHeaderBorders(doc, devTab.title, stats.textHeaderNames);
   else       doc.saveAndClose();
   // Tool names and icon labels → smart chips, and every tool line brought to
   // the current form (no ⏺; Page is the chip alone). Runs whatever the
@@ -265,13 +276,18 @@ function collectTabs(doc) {
  *   panel, keyed by LOWERCASED raw cell text → canonical tool name (or
  *   TOOL_LEAVE_UNCHANGED). Keying by cell text rather than activity name means one
  *   pick resolves every row that shares the same spelling.
- * @returns {Array<{name, tool, rawTool, dueDay, time}>}  `tool` is null when the
- *   cell was blank OR unrecognized and unresolved; `rawTool` keeps the original
- *   cell text so callers can tell those two cases apart.
+ * @returns {Array<{name, tool, rawTool, dueDay, time, textHeaders}>}  `tool` is
+ *   null when the cell was blank OR unrecognized and unresolved; `rawTool` keeps
+ *   the original cell text so callers can tell those two cases apart.
+ *   `textHeaders` lists the "Text Header" rows just above this activity (see
+ *   TEXT_HEADER_CELL_RE); they are not activities and take no slot. Header
+ *   rows with no activity below them are listed in the array's own
+ *   `unplacedHeaders` property.
  */
 function parseCoursePattern(body, toolOverrides) {
   const overrides  = toolOverrides || {};
   const activities = [];
+  activities.unplacedHeaders = [];
   for (const table of body.getTables()) {
     if (table.getNumRows() < 2) continue;
     const headerRow = table.getRow(0);
@@ -286,12 +302,14 @@ function parseCoursePattern(body, toolOverrides) {
       else if (timeCol < 0 && (h.includes('time') || h.includes('estimate')))       timeCol = c;
     }
     if (actCol < 0) continue;
+    let pendingHeaders = [];
     for (let r = 1; r < table.getNumRows(); r++) {
       const row  = table.getRow(r);
       const n    = row.getNumCells();
       const name = actCol < n ? row.getCell(actCol).getText().trim() : '';
       if (!name) continue;
       const rawTool = toolCol < n ? row.getCell(toolCol).getText().trim() : '';
+      if (TEXT_HEADER_CELL_RE.test(rawTool)) { pendingHeaders.push(name); continue; }
       let   tool    = normalizeToolName(rawTool);
       // A non-empty cell we couldn't interpret may have been resolved by the
       // user in the pre-flight panel. Validate the pick against the canonical
@@ -305,9 +323,12 @@ function parseCoursePattern(body, toolOverrides) {
         tool,
         rawTool,
         dueDay: parseDueDay(dayCol  < n ? row.getCell(dayCol).getText().trim()  : ''),
-        time:   timeCol < n ? row.getCell(timeCol).getText().trim() : ''
+        time:   timeCol < n ? row.getCell(timeCol).getText().trim() : '',
+        textHeaders: pendingHeaders
       });
+      pendingHeaders = [];
     }
+    Array.prototype.push.apply(activities.unplacedHeaders, pendingHeaders);
   }
   return activities;
 }
@@ -550,10 +571,10 @@ function processModule(body, modNum, activities, params, stats, isNewModule) {
     }
   }
   // Gated here rather than inside placeDueHeaders so the collect/remove pass
-  // never runs either: with the box unticked the module's original markers —
-  // and their Select Day / Display header as chips — are left untouched.
+  // never runs either: with the box unticked the module's original markers,
+  // and any text headers, are left untouched.
   if (params.doDueHeaders !== false) {
-    stats.headers += placeDueHeaders(body, slotParas, activities, params, stats);
+    placeDueHeaders(body, slotParas, activities, params, stats);
   }
 }
 // ── GET INDEX AFTER LAST SLOT ─────────────────────────────────────
@@ -867,7 +888,14 @@ function getModuleSpan(body, slotParas) {
 // A dropdown chip reads as empty string through Apps Script, so a paragraph made
 // up ENTIRELY of chips cannot be told from a blank spacer and is deliberately
 // left alone rather than guessed at.
-function collectDueMarkers(body, span) {
+//
+// Text headers: with `textNames` (lower-cased names from the pattern table's
+// "Text Header" rows), a Heading 3 whose name is one of them is collected too,
+// so a re-run replaces it rather than adding a second copy. A Heading 3 with
+// any other name is the designer's own and is never touched. `wantDue` false
+// leaves the due-by markers alone (the module has no due day to put back).
+function collectDueMarkers(body, span, wantDue, textNames) {
+  const H3 = DocumentApp.ParagraphHeading.HEADING3;
   const marks = [];
   let tablesSeen = 0;
   for (let i = span.start; i < span.end; i++) {
@@ -878,7 +906,10 @@ function collectDueMarkers(body, span) {
       continue;
     }
     if (type !== DocumentApp.ElementType.PARAGRAPH) continue;
-    if (DUE_MARKER_RE.test(child.asParagraph().getText())) marks.push(i);
+    const text = child.asParagraph().getText();
+    if (DUE_MARKER_RE.test(text)) { if (wantDue !== false) marks.push(i); continue; }
+    if (textNames && textNames.size && child.asParagraph().getHeading() === H3 &&
+        textNames.has(textHeaderName_(text).toLowerCase())) marks.push(i);
   }
   if (tablesSeen > 0) {
     Logger.log('collectDueMarkers: %s table(s) in this module contain due-by ' +
@@ -890,6 +921,7 @@ function collectDueMarkers(body, span) {
   // and nothing else, but there is no reason to hunt for it across the module.
   const idxs = marks.slice();
   for (const i of marks) {
+    if (!DUE_MARKER_RE.test(body.getChild(i).asParagraph().getText())) continue;
     for (const j of [i - 1, i + 1]) {
       if (j < span.start || j >= span.end || idxs.indexOf(j) !== -1) continue;
       const sib = body.getChild(j);
@@ -914,14 +946,15 @@ function removeDueMarkers(elements) {
   return removed;
 }
 // ── PLACE DUE-DAY HEADERS ─────────────────────────────────────────
-// Insert fresh due-by headers from the Course Pattern Table, and retire the
-// module's existing markers.
+// Insert fresh due-by headers and text headers from the Course Pattern Table,
+// and retire the module's existing markers.
 //
 // The template ships every module with placeholder markers — "Due by
-// [Select Day] at 11:59 p.m. Mountain Time" plus a "Display header as:" chip.
-// The replacement header carries its own Text Header Display chip (made by
-// the chip pass); the day is written as plain text, not as a Due Days chip.
-// Leaving those in place stacked them directly above the headers this tool
+// {Select Day} at 11:59 p.m. Mountain Time  {Display header as:}". The
+// replacement header has the same two chips (made by the chip pass at the end
+// of the run): the day set from the pattern table, and the Canvas choice set
+// from the sidebar ("Display header as:" by default). Leaving the placeholders
+// in place stacked them directly above the headers this tool
 // inserts, so QA read every due date twice.
 //
 // Wiping the module rather than trying to tell a placeholder from a previously
@@ -936,9 +969,7 @@ function removeDueMarkers(elements) {
 // GATE: nothing is removed unless this module actually has headers going in.
 // A run made while the pattern table's due-day column is still blank — an
 // ordinary mid-build state — would otherwise strip the placeholders and put
-// nothing back. The tool does not rebuild the placeholder's Select Day chip,
-// so that is not undoable inside the tool; recovery means re-copying the
-// module by hand.
+// nothing back.
 function placeDueHeaders(body, slotParas, activities, params, stats) {
   const H3 = DocumentApp.ParagraphHeading.HEADING3;
   // hasOwnProperty, not a bare lookup: google.script.run is callable directly,
@@ -948,65 +979,99 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
   // into the heading and throw the annotation's styling offsets off. The same
   // reasoning already guards numModules and toolOverrides upstream.
   const CANVAS_TEXT = {
+    choose:      DISPLAY_CHOICE_DEFAULT,
     display:     'Text Header in Canvas',
     doNotBuild:  'Do not build in Canvas',
     unpublished: 'Unpublished Text Header in Canvas'
   };
   const canvasText = Object.prototype.hasOwnProperty.call(CANVAS_TEXT, params.canvasOption)
     ? CANVAS_TEXT[params.canvasOption]
-    : 'Text Header in Canvas';
-  const groups = getDueDayGroups(activities);
-  if (groups.length === 0) return 0;
+    : DISPLAY_CHOICE_DEFAULT;
+  // In slot order: each due group's header, then any text headers, then the
+  // activity. A due header covers everything to the next one, so it sits
+  // above a text header that starts the same activity.
+  const dueAt = {};
+  for (const g of getDueDayGroups(activities)) dueAt[g.startIndex] = g.day;
   const targets = [];
-  for (const { day, startIndex } of groups) {
-    const targetPara = startIndex < slotParas.length ? slotParas[startIndex] : null;
-    if (targetPara) targets.push({ day, targetPara });
+  for (let i = 0; i < activities.length && i < slotParas.length; i++) {
+    if (dueAt[i]) targets.push({ kind: 'due', label: dueAt[i], targetPara: slotParas[i] });
+    for (const name of (activities[i].textHeaders || [])) {
+      targets.push({ kind: 'text', label: name, targetPara: slotParas[i] });
+    }
   }
   // The gate. Also covers a module with fewer slots than the pattern expects:
   // no slot to hang a header on means nothing lands here, so nothing is cleared.
   if (targets.length === 0) return 0;
+  const hasDue    = targets.some(t => t.kind === 'due');
+  const textNames = new Set(targets.filter(t => t.kind === 'text').map(t => t.label.toLowerCase()));
   // Collect the old markers, INSERT the replacements, and only then remove what
   // was collected. Ordering matters against the 6-minute execution limit: Docs
   // persists as it goes, so a run that dies mid-loop after clearing but before
-  // inserting would leave a module stripped with nothing put back — and the
-  // chips it stripped cannot be recreated by script. This ordering makes the
-  // worst case a duplicate instead, which is merely the bug this change set out
-  // to fix, and is recoverable by re-running.
+  // inserting would leave a module stripped with nothing put back. This
+  // ordering makes the worst case a duplicate instead, which re-running fixes.
   const span     = getModuleSpan(body, slotParas);
-  const oldMarks = span ? collectDueMarkers(body, span) : [];
-  for (let i = targets.length - 1; i >= 0; i--) {
-    const { day, targetPara } = targets[i];
+  const oldMarks = span ? collectDueMarkers(body, span, hasDue, textNames) : [];
+  // A designer may already have picked "Do not build in Canvas" (or another
+  // choice) in a header an earlier run made. When the sidebar leaves the choice
+  // to each header, that pick is carried over to the new header instead of
+  // being reset. Picking one choice in the sidebar sets every header to it.
+  const kept = {};
+  if (canvasText === DISPLAY_CHOICE_DEFAULT) {
+    for (const el of oldMarks) {
+      const t  = el.asParagraph().getText();
+      const hd = parseHeaderDisplayText_(t);
+      if (!hd || hd.option === DISPLAY_CHOICE_DEFAULT) continue;
+      const day = DUE_DAY_TEXT_RE.exec(t);
+      const key = day ? 'due:' + day[2].toLowerCase()
+                      : 'text:' + textHeaderName_(t).toLowerCase();
+      if (!kept[key]) kept[key] = hd.option;
+    }
+  }
+  let dueCount = 0;
+  for (const { kind, label, targetPara } of targets) {
     const childIdx = body.getChildIndex(targetPara);
-    // The Canvas annotation rides on the SAME paragraph as the due-by header,
-    // after two tabs, as in the template. As its own paragraph it fell outside
-    // the header's blue top/bottom borders. It is written as text here; the
-    // chip pass at the end of the run (applySmartChips_) turns it into the
-    // template's "Text Header Display" dropdown chip.
-    const headerText = `Due by ${day} at 11:59 p.m. Mountain Time`;
-    const headerPara = body.insertParagraph(childIdx, `${headerText}${HEADER_CHIP_GAP}${canvasText}`);
+    // The Canvas choice rides on the SAME paragraph as the header, after two
+    // tabs, as in the template. As its own paragraph it fell outside the
+    // header's blue top/bottom borders. Everything is written as text here;
+    // the chip pass at the end of the run (applySmartChips_, Code16.gs) turns
+    // the choice into a "Text Header Display" chip and a due header's day into
+    // a "Due Days" chip, so the designer can change either from its menu.
+    const key    = (kind === 'due' ? 'due:' : 'text:') + label.toLowerCase();
+    const choice = kept[key] || canvasText;
+    const headerText = kind === 'due' ? `Due by ${label} at 11:59 p.m. Mountain Time` : label;
+    const headerPara = body.insertParagraph(childIdx, `${headerText}${HEADER_CHIP_GAP}${choice}`);
     headerPara.setHeading(H3);
     // A paragraph made by insertParagraph carries the document's DEFAULT
     // spacing, not the template header's, and setHeading does not supply it
     // either - so without these three lines the blue rules sit hard against the
-    // text above and below them. This is what made inserted headers look
-    // crowded next to the template's own.
+    // text above and below them.
     headerPara.setSpacingBefore(DUE_SPACE_BEFORE);
     headerPara.setSpacingAfter(DUE_SPACE_AFTER);
     headerPara.setIndentEnd(RIGHT_INDENT);
     zeroIndent_(headerPara);
-    // The template gives a title sitting directly under a due header 15pt of
-    // space rather than the usual 35, because the header's own 20pt has already
+    // The template gives a title sitting directly under a header 15pt of space
+    // rather than the usual 35, because the header's own 20pt has already
     // separated it from the activity above. This is the only point in the run
     // that knows which title that is, and it happens after fillSlot has
     // normalized every title to 35.
     targetPara.setSpacingBefore(TITLE_SPACE_AFTER_HEADER);
     const headerTxt = headerPara.editAsText();
     _fmt(headerTxt, { font: FONT, size: 15, bold: true, italic: false, color: DEEP_BLUE });
-    // Re-style just the annotation run (after the header and the two tabs).
-    // Red italic is how it reads if the tab has no "Text Header Display" list
-    // and it has to stay text; the chip pass gives a chip the template's look.
+    if (kind === 'due') {
+      // The day chip's text is black in the template, like its Select Day.
+      const dayStart = 'Due by '.length;
+      headerTxt.setForegroundColor(dayStart, dayStart + label.length - 1, BLACK);
+      dueCount++;
+    } else {
+      stats.textHeaders++;
+      if (stats.textHeaderNames.indexOf(label.toLowerCase()) === -1)
+        stats.textHeaderNames.push(label.toLowerCase());
+    }
+    // Re-style just the choice (after the header and the two tabs). Red italic
+    // is how it reads if the tab has no "Text Header Display" list and it has
+    // to stay text; the chip pass gives a chip the template's look.
     const annotStart = headerText.length + HEADER_CHIP_GAP.length;
-    const annotEnd   = annotStart + canvasText.length - 1;
+    const annotEnd   = annotStart + choice.length - 1;
     headerTxt.setFontSize(annotStart, annotEnd, 11);
     headerTxt.setBold(annotStart, annotEnd, false);
     headerTxt.setItalic(annotStart, annotEnd, true);
@@ -1014,7 +1079,16 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
   }
   // Replacements are in; now retire the originals.
   stats.headersRemoved += removeDueMarkers(oldMarks);
-  return targets.length;
+  stats.headers += dueCount;
+  return dueCount;
+}
+// The name part of a text-header Heading 3: the text before the two tabs and
+// the Canvas choice. "Readings and Multimedia\t\tText Header in Canvas" →
+// "Readings and Multimedia". A heading with no choice is all name.
+function textHeaderName_(text) {
+  const s  = String(text || '');
+  const hd = parseHeaderDisplayText_(s);
+  return (hd ? s.slice(0, hd.gapStart) : s.split('\t')[0]).trim();
 }
 // ── BLUE BORDERS ON DUE-BY HEADERS ────────────────────────────────
 // QA wants a blue horizontal line above and below each "Due by …" header,
@@ -1031,7 +1105,7 @@ function placeDueHeaders(body, slotParas, activities, params, stats) {
 // #0000FF, 1.5 pt, 2 pt padding, solid, top + bottom. This was #0000E7 for a
 // while - close enough to pass on its own, visibly off beside a template
 // header that the tool had not touched.
-function applyDueHeaderBorders(doc, devTabTitle) {
+function applyDueHeaderBorders(doc, devTabTitle, textHeaderNames) {
   // Persist the DocumentApp inserts so the Docs API sees the new headers.
   const docId = doc.getId();
   doc.saveAndClose();
@@ -1040,7 +1114,7 @@ function applyDueHeaderBorders(doc, devTabTitle) {
   // Docs-API failure here (advanced service disabled, permissions, transient
   // error) must NOT surface as a full-run failure — log it and return.
   try {
-    borderDueHeaders_(docId, devTabTitle);
+    borderDueHeaders_(docId, devTabTitle, textHeaderNames);
   } catch (e) {
     Logger.log('applyDueHeaderBorders: border pass failed (run already saved): ' +
                ((e && e.message) || e));
@@ -1048,7 +1122,10 @@ function applyDueHeaderBorders(doc, devTabTitle) {
 }
 // Docs-API worker for applyDueHeaderBorders. Kept separate so the caller can
 // guard it in try/catch without deep-nesting the whole body.
-function borderDueHeaders_(docId, devTabTitle) {
+// Text headers this run built (textHeaderNames, lower case) get the same
+// borders. Other Heading 3s are left as the designer made them.
+function borderDueHeaders_(docId, devTabTitle, textHeaderNames) {
+  const textNames = new Set(textHeaderNames || []);
   // Re-read via the Docs API. Locate the Development tab BY TITLE (the
   // DocumentApp tab id and the Docs API tabId are not guaranteed to match, so
   // we don't rely on that) and read its own tabId for the ranges.
@@ -1088,7 +1165,10 @@ function borderDueHeaders_(docId, devTabTitle) {
     if (!el.paragraph || !el.paragraph.elements) continue;
     const text = el.paragraph.elements
       .map(e => (e.textRun && e.textRun.content) || '').join('');
-    if (!DUE_HEADER_RE.test(text)) continue;
+    const isText = textNames.size > 0 && el.paragraph.paragraphStyle &&
+      el.paragraph.paragraphStyle.namedStyleType === 'HEADING_3' &&
+      textNames.has(textHeaderName_(text.replace(/\n$/, '')).toLowerCase());
+    if (!DUE_HEADER_RE.test(text) && !isText) continue;
     requests.push({
       updateParagraphStyle: {
         range: { startIndex: el.startIndex, endIndex: el.endIndex, tabId: tabId },
@@ -1164,6 +1244,14 @@ function _clearGreyChip(pt, len) {
   pt.setBackgroundColor(0, len - 1, null);
 }
 // ── BUILD SUMMARY ─────────────────────────────────────────────────
+// Sidebar header choice → what the summary calls it. Object.create(null) so a
+// stray value like "constructor" finds nothing rather than a function.
+const HEADER_CHOICE_LABELS = Object.assign(Object.create(null), {
+  choose:      '"Display header as:" (choose in each header)',
+  display:     'Text Header in Canvas',
+  doNotBuild:  'Do not build in Canvas',
+  unpublished: 'Unpublished Text Header in Canvas'
+});
 function buildSummary(stats, params, activities, numModules) {
   // Tool cells we still couldn't interpret — either the user chose "leave
   // unchanged" in the pre-flight panel or skipped it. These activities keep the
@@ -1194,7 +1282,7 @@ function buildSummary(stats, params, activities, numModules) {
   if (!doTitles) off.push('activity titles');
   if (!doTools)  off.push('Canvas tools');
   if (!doTimes)  off.push('time estimates');
-  if (!doDue)    off.push('"Due by…" markers');
+  if (!doDue)    off.push('"Due by…" markers and text headers');
   const offNote = off.length === 0 ? null :
     '\nSkipped (unticked in Customize): ' + off.join(', ') +
     (doDue ? '' : '\n   The original "Due by…" markers and their dropdown menus were left in place.');
@@ -1212,14 +1300,19 @@ function buildSummary(stats, params, activities, numModules) {
     doTools  ? `Tools assigned: ${stats.tools}`  : 'Canvas tools: left unchanged',
     stats.slotsDeleted > 0 ? `Extra slots removed: ${stats.slotsDeleted}`   : null,
     doDue ? `Due-day headers inserted: ${stats.headers}` : 'Due-day headers: left unchanged',
+    (doDue && stats.textHeaders > 0) ? `Text headers inserted: ${stats.textHeaders}` : null,
     (doDue && stats.headersRemoved > 0)
-      ? `  − ${stats.headersRemoved} old due-date marker(s) replaced` : null,
+      ? `  − ${stats.headersRemoved} old header(s) and marker(s) replaced` : null,
+    (doDue && activities.unplacedHeaders && activities.unplacedHeaders.length > 0)
+      ? '⚠ Text header row(s) with no activity below them in the Course Pattern Table, not built: ' +
+        activities.unplacedHeaders.map(h => `"${h}"`).join(', ') : null,
     '',
     `Numbered: ${params.numbered ? 'Yes' : 'No'}`,
     `Time estimates: ${doTimes
         ? (params.timeEstimates ? 'Yes, in activity titles' : 'Yes, on the "Estimated time" line')
         : 'Not written'}`,
-    doDue ? `Canvas option: ${params.canvasOption}` : null,
+    doDue ? `Header display: ${HEADER_CHOICE_LABELS[params.canvasOption] ||
+                               HEADER_CHOICE_LABELS.choose}` : null,
     offNote,
     unknownNote
   ].filter(l => l !== null).join('\n');
