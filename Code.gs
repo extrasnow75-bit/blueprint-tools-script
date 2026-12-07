@@ -2,10 +2,10 @@
  * ================================================================
  * BLUEPRINT TOOLS  |  'Add Activity Titles, Tools, Due Date Headers, & Times'
  * ================================================================
- * Last updated on 2026-12-08 at 00:45 MST
+ * Last updated on 2026-12-08 at 00:50 MST
  * ================================================================
  */
-var BP_VER_Code = '2026-12-08 00:45';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code = '2026-12-08 00:50';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 const RED       = '#ff0000';
 const DEEP_BLUE = '#0033a0';
@@ -135,7 +135,7 @@ function onOpen() {
     .addItem('Specialty Tool: Set Up a Gemini Notebook', 'showSetupNotebookSidebar17')
     .addSeparator()
     // Second from the bottom, directly above KB Article.
-    .addItem('Blueprint Tools Version Check',          'showVersionDialog14')
+    .addItem('Maintenance: Blueprint Tools Version Check', 'showVersionDialog14')
     .addSeparator()
     .addItem('KB Article',                             'showKbArticle')
     .addToUi();
