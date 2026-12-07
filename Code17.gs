@@ -13,15 +13,19 @@
 // adds the sources by hand; this tool tells them exactly which ones.
 // Read-only: it changes nothing in Drive or in the Blueprint.
 // ------------------------------------------------------------
-// Last updated on 2026-12-08 at 00:30 MST
+// Last updated on 2026-12-08 at 02:05 MST
 // ------------------------------------------------------------
 //
 // WHERE THE SOURCES COME FROM
 //   • Project folder: the Blueprint's parent folder and all subfolders,
-//     NOT the Dashboard links (the tool may run before anything is
-//     linked). Shortcuts are followed to the real file. Google Docs,
+//     Shortcuts are followed to the real file. Google Docs,
 //     Slides, Sheets, PDFs and Word files are offered; anything else is
 //     listed under "can't be added".
+//   • Linked on the Dashboard: any Drive file linked on the Dashboard tab
+//     (text link or link chip) that isn't already listed elsewhere, such
+//     as a Schedule of Deliverables kept outside the project folder.
+//     Folder links are skipped; reference-list documents stay under
+//     Standard documents.
 //   • Reference documents: read live from the "Gemini Notebook Reference
 //     List" Sheet (REFERENCE_SHEET_ID_17), one row per document:
 //     Category | Name | Notes, with the link as a hyperlink on the Name
@@ -68,7 +72,7 @@
 // ============================================================
 
 // Course Design and Development Schedule (shared Boise State calendar).
-var BP_VER_Code17 = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code17 = '2026-12-08 02:05';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var CDD_CALENDAR_ID_17 =
   'boisestate.edu_cl32njs703rfu5grpft5n4l5d4@group.calendar.google.com';
@@ -154,6 +158,18 @@ function getNotebookSetup17() {
       return f.id !== out.agreement.pick.id;        // list it once, as the agreement
     });
   }
+  // Files linked on the Dashboard that are not already listed somewhere
+  // (e.g. a Schedule of Deliverables kept in a shared team folder).
+  out.dashboard = safe17_(function () {
+    var listed = {};
+    if (out.project.ok) out.project.files.forEach(function (f) { listed[f.id] = true; });
+    if (out.agreement.ok && out.agreement.pick) listed[out.agreement.pick.id] = true;
+    if (out.specs.ok && out.specs.pick) listed[out.specs.pick.id] = true;
+    if (out.reference.ok) out.reference.groups.forEach(function (g) {
+      g.items.forEach(function (it) { if (it.id) listed[it.id] = true; });
+    });
+    return scanDashboardLinks17_(doc, listed);
+  });
   // A reference document that is also in the project folder is listed
   // once, under the project folder.
   if (out.project.ok && out.reference.ok) {
@@ -244,6 +260,89 @@ function scanProjectFolder17_(doc) {
   });
   return { ok: true, folderName: root.getName(), folderUrl: root.getUrl(),
            files: files, unsupported: unsupported, truncated: truncated };
+}
+
+// ── DASHBOARD LINKS ──────────────────────────────────────────
+
+/**
+ * Google Drive files linked anywhere on the Dashboard tab (text links and
+ * link chips) that are not in `listed` (file IDs already on the
+ * checklist). Folder links are skipped. Returns { ok, files:[...],
+ * problems:[...] }. Each file: { id, name, kind, url, line }, where
+ * `line` is the Dashboard line the link sits on.
+ */
+function scanDashboardLinks17_(doc, listed) {
+  var dash = dashboardTab10_(doc);
+  var found = [];                       // { url, line } in document order
+  collectDashLinks17_(dash.body, found, null);
+
+  var files = [], problems = [], seen = {};
+  found.forEach(function (h) {
+    var id = driveFileId17(h.url);
+    if (!id || seen[id] || listed[id]) return;
+    seen[id] = true;
+    var f;
+    try { f = DriveApp.getFileById(id); } catch (e) {
+      problems.push({ name: h.line || h.url, url: h.url,
+        why: 'You can\'t open this file (no access, or it was deleted).' });
+      return;
+    }
+    var mime = f.getMimeType();
+    if (mime === MIME_SHORTCUT_10) {
+      id = f.getTargetId(); mime = f.getTargetMimeType();
+      if (!id || seen[id] || listed[id]) return;
+      seen[id] = true;
+    }
+    if (mime === 'application/vnd.google-apps.folder') return;
+    var kind = NOTEBOOK_KINDS_17[mime];
+    if (!kind) {
+      problems.push({ name: f.getName(), url: h.url, why: friendlyMime17_(mime) });
+      return;
+    }
+    files.push({ id: id, name: f.getName(), kind: kind,
+                 url: fileUrl17_(id, mime), line: h.line });
+  });
+  return { ok: true, files: files, problems: problems };
+}
+
+/** Walks an element and pushes every link URL with its line's text. */
+function collectDashLinks17_(el, out, line) {
+  var T = DocumentApp.ElementType;
+  var type = el.getType();
+  if (type === T.PARAGRAPH || type === T.LIST_ITEM) line = shortLine17(elementText17(el));
+  if (type === T.TEXT) {
+    var txt = el.getText(), idx = el.getTextAttributeIndices(), last = null;
+    for (var i = 0; i < idx.length; i++) {
+      var url = el.getLinkUrl(idx[i]);
+      if (url && url !== last) out.push({ url: url, line: line || '' });
+      last = url;
+    }
+    var re = /https?:\/\/(docs|drive)\.google\.com\/[^\s<>"\]]+/gi, m;
+    while ((m = re.exec(txt)) !== null) out.push({ url: m[0], line: line || '' });
+    return;
+  }
+  if (type === T.RICH_LINK) {
+    try { out.push({ url: el.getUrl(), line: line || '' }); } catch (e) { /* unreadable chip */ }
+    return;
+  }
+  if (typeof el.getNumChildren === 'function') {
+    for (var c = 0; c < el.getNumChildren(); c++) collectDashLinks17_(el.getChild(c), out, line);
+  }
+}
+
+/** PURE. A Drive file ID from a docs/drive.google.com link, or null (folders too). */
+function driveFileId17(url) {
+  var s = String(url || '');
+  if (!/^https?:\/\/(docs|drive)\.google\.com\//i.test(s)) return null;
+  if (/\/folders\//.test(s) || /\/drive\/(u\/\d+\/)?(my-drive|shared-with-me|search)/.test(s)) return null;
+  return idFromUrl10_(s);
+}
+
+/** PURE. A Dashboard line trimmed to one short line for display. */
+function shortLine17(text) {
+  var t = String(text || '').replace(/[\u0000-\u001f\ue000-\uf8ff]+/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  return t.length > 70 ? t.slice(0, 67) + '…' : t;
 }
 
 function fileUrl17_(id, mime) {
