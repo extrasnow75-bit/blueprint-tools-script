@@ -6,7 +6,7 @@
 // each Module Overview as a real numbered list, and every other row's notes
 // under that activity's "Directions go here…" placeholder.
 // ------------------------------------------------------------
-// Last updated on 2026-12-07 at 17:38 MST
+// Last updated on 2026-12-08 at 01:10 MST
 // ------------------------------------------------------------
 //
 // Runs AFTER "Add Activity Titles, Tools, Due Date Headers, & Times", which is
@@ -45,9 +45,19 @@
 // The load-bearing contract with the Blueprint template: the tool writes a
 // field ONLY where its placeholder is still present, which is what makes
 // "skip and report" work without ever clobbering a designer's own text.
-var BP_VER_Code9 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code9 = '2026-12-08 01:10';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var TITLE_PLACEHOLDER_7 = 'Title';
+
+// Canvas text headers in the Course Design Map. A merged full-width row with
+// NO background color is a text header ("MODULE 1.1: Relational Model"); the
+// light grey merged rows are module headers. TEXT_HEADER_NUM_RE_9 reads the
+// optional "Module 1.1:" prefix (groups: 1 module, 2 header number) so the
+// title can be lifted out of it and matched to the Development tab heading
+// with the same number. TITLE_SLOT_RE_9 is the "[Title]" placeholder that
+// "Add Activity Titles…" builds into each text header heading.
+var TEXT_HEADER_NUM_RE_9 = /^\W*(?:module|week|unit)?\s*0*(\d+)\.(\d+)\s*[:\u2013\u2014-]?\s*/i;
+var TITLE_SLOT_RE_9      = /\[Title\]/;
 
 // Matches a module heading prefix in any of the four accepted forms:
 //   "Module 1:" / "Week 1:" / "Module 01:" / "Week 01:"
@@ -250,6 +260,67 @@ function cdmModuleHeader9_(firstCell, valueText) {
 
 
 /**
+ * True when a Course Design Map row is a Canvas text header: its first cell is
+ * merged across the row (isTextHeaderRow_, Code.gs) and has no background
+ * color. Module header bands are the same merged shape but shaded grey.
+ *
+ * Backup for a module band whose shading was removed: a white merged row that
+ * reads "Module 2" / "Week 2: Title" (a number with no ".k" after it) still
+ * counts as a module header. Only "Module 1.1"-style numbering, or no module
+ * number at all, makes an unshaded row a text header.
+ */
+function isCdmTextHeaderRow9_(row, firstCell) {
+  if (!isTextHeaderRow_(row, 0, row.getNumCells())) return false;
+  var bg = '';
+  try { bg = String(row.getCell(0).getBackgroundColor() || '').toLowerCase(); } catch (e) {}
+  if (bg && bg !== '#ffffff') return false;
+  var m = String(firstCell || '').trim().match(CDM_MODULE_RE_9);
+  if (m && !/^\.\d/.test(m[5] || '')) return false;
+  return true;
+}
+
+/**
+ * Pairs one module's Course Design Map text headers with the Development tab's
+ * text header headings. A header numbered "1.2" goes to the heading numbered
+ * "1.2"; an unnumbered one goes to the heading in the same position (the 1st
+ * map header to the 1st heading, and so on).
+ *
+ * @param {string[]} cdmHeaders  text of each map header row, in order
+ * @param {Object[]} devHeaders  {para, name} from scanDevStructure9_
+ * @returns {Object[]} one per header that has a title: {title, devIndex,
+ *   devName, status: 'write' | 'filled' | 'nomatch'}
+ */
+function pairTextHeaders9_(cdmHeaders, devHeaders) {
+  var used = {}, out = [];
+  for (var k = 0; k < cdmHeaders.length; k++) {
+    var raw   = String(cdmHeaders[k] || '').trim();
+    var nm    = raw.match(TEXT_HEADER_NUM_RE_9);
+    var title = (nm ? raw.slice(nm[0].length) : raw).trim();
+    if (!title || TITLE_SLOT_RE_9.test(title)) continue;   // the map's own placeholder
+
+    var dev = -1, j;
+    if (nm) {
+      for (j = 0; j < devHeaders.length; j++) {
+        var dm = used[j] ? null : devHeaders[j].name.match(TEXT_HEADER_NUM_RE_9);
+        if (dm && Number(dm[2]) === Number(nm[2])) { dev = j; break; }
+      }
+    }
+    if (dev === -1 && k < devHeaders.length && !used[k]) dev = k;
+    if (dev !== -1) used[dev] = true;
+
+    var devName = dev === -1 ? '' : devHeaders[dev].name;
+    out.push({
+      title:    title,
+      devIndex: dev,
+      devName:  devName,
+      status:   dev === -1 ? 'nomatch' : (TITLE_SLOT_RE_9.test(devName) ? 'write' : 'filled')
+    });
+  }
+  return out;
+}
+
+
+/**
  * Reads the Design tab's Course Design Map into one record per module.
  *
  * Merges what the retired tools read separately: Code7.gs's
@@ -316,6 +387,14 @@ function parseDesignMap9_(designBody) {
       var valueText = String(cells[1] || '').trim();
       var hasValue  = cells.length > 1;
 
+      // A text header row: merged, no background. Checked before the module
+      // test, which would otherwise read "MODULE 1.1: …" as Module 1. Merged
+      // rows read with an empty second cell, so only those cost the extra calls.
+      if (current && firstCell && !valueText && isCdmTextHeaderRow9_(row, firstCell)) {
+        current.textHeaders.push(firstCell);
+        continue;
+      }
+
       var header = cdmModuleHeader9_(firstCell, valueText);
       if (header) {
         current = byNumber[header.num];
@@ -326,7 +405,8 @@ function parseDesignMap9_(designBody) {
             headerTitle:    '',
             rowTitle:       '',
             objectivesCell: null,
-            activities:     []
+            activities:     [],
+            textHeaders:    []
           };
           order.push(header.num);
         }
@@ -427,7 +507,8 @@ function scanDevStructure9_(devBody) {
           displayLabel: info.displayLabel,
           info:         info,
           overview:     null,
-          activities:   []
+          activities:   [],
+          textHeaders:  []   // {para, name}: text header H3s, in order
         };
         modules.push(current);
       } else {
@@ -464,6 +545,10 @@ function scanDevStructure9_(devBody) {
         current.overview = overview;
       } else {
         overview = null;
+        // Not a due-by header, so a text header ("Module 1.1: [Title]").
+        if (!DUE_HEADER_RE.test(trimmed)) {
+          current.textHeaders.push({ para: para, name: textHeaderName_(trimmed) });
+        }
       }
       continue;
     }
@@ -782,6 +867,7 @@ function getDesignMapSidebarData9() {
     unmatchedDesign: [],
     mapModules:      [],   // design-map payload, aligned with .modules by num
     unmatchedRows:   0,
+    textHeaders:     [],   // map text header → Development tab heading pairs
     error:           ''
   };
 
@@ -819,7 +905,7 @@ function getDesignMapSidebarData9() {
       var devMod = devModules[m];
       var info   = devMod.info;
       var design = map.byNumber[devMod.num] ||
-                   { headerTitle: '', rowTitle: '', objectivesCell: null, activities: [] };
+                   { headerTitle: '', rowTitle: '', objectivesCell: null, activities: [], textHeaders: [] };
       seen[devMod.num] = true;
 
       // ── Title half (ported unchanged from getModuleTitlesSidebarData7) ──
@@ -854,6 +940,18 @@ function getDesignMapSidebarData9() {
         options:       options,
         conflict:      isConflict
       });
+
+      // ── Text header titles ──
+      var thPairs = pairTextHeaders9_(design.textHeaders || [], devMod.textHeaders);
+      for (var th = 0; th < thPairs.length; th++) {
+        result.textHeaders.push({
+          key:     devMod.num + KEY_SEP_9 + th,
+          module:  info.displayLabel,
+          title:   thPairs[th].title,
+          devName: thPairs[th].devName,
+          status:  thPairs[th].status
+        });
+      }
 
       // ── Design-map payload ──
       // devTitles feeds the match-resolution dropdowns only. It is NOT the
@@ -1311,12 +1409,19 @@ function appendSpacer9_(devBody, lastEl) {
  * Never overwrites: a heading whose "Title" placeholder is already gone is
  * skipped and reported.
  *
+ * Also fills text header titles: each ticked Course Design Map text header
+ * replaces "[Title]" in its matching Development tab heading. A heading that
+ * no longer has "[Title]" is skipped and reported.
+ *
  * @param {Object} params  .titles {Object} module number → chosen title text
- * @returns {{written: number, skipped: string[]}}
+ *                         .textHeaders {Object} "num||k" → true for each to write
+ * @returns {{written: number, skipped: string[], headersWritten: number,
+ *            headersSkipped: string[]}}
  */
 function applyDesignMapTitles9(params) {
   params = params || {};
   var titles = params.titles || {};
+  var wantHeaders = params.textHeaders || {};
 
   var devBody = getDevelopmentTabBody(DocumentApp.getActiveDocument());
   if (!devBody) throw new Error('Could not find a "Development" tab in this document.');
@@ -1358,8 +1463,39 @@ function applyDesignMapTitles9(params) {
     }
   }
 
-  Logger.log('applyDesignMapTitles9: %s written, %s skipped.', written, skipped.length);
-  return { written: written, skipped: skipped };
+  // ── Text header titles ── (replaceText only, so no structure shifts)
+  var headersWritten = 0, headersSkipped = [];
+  if (Object.keys(wantHeaders).length) {
+    var tabs = collectTabs(DocumentApp.getActiveDocument()), designTab = null;
+    for (var t = 0; t < tabs.length; t++) {
+      if (/\bdesign\b/i.test(tabs[t].title)) { designTab = tabs[t]; break; }
+    }
+    if (designTab) {
+      var map = parseDesignMap9_(designTab.body);
+      var devModules = scanDevStructure9_(devBody);
+      for (var dm = 0; dm < devModules.length; dm++) {
+        var mod = devModules[dm], design = map.byNumber[mod.num];
+        if (!design) continue;
+        var pairs = pairTextHeaders9_(design.textHeaders, mod.textHeaders);
+        for (var k = 0; k < pairs.length; k++) {
+          if (!wantHeaders[mod.num + KEY_SEP_9 + k]) continue;
+          var pr = pairs[k];
+          if (pr.status !== 'write') {
+            headersSkipped.push(mod.displayLabel + ' — "' + pr.title + '": ' + (pr.status === 'filled'
+              ? 'the heading already reads "' + pr.devName + '"'
+              : 'no matching text header in the Development tab'));
+            continue;
+          }
+          var safe = String(pr.title).replace(/\\/g, '\\\\').replace(/\$/g, '\\$');
+          mod.textHeaders[pr.devIndex].para.replaceText('\\[Title\\]', safe);
+          headersWritten++;
+        }
+      }
+    }
+  }
+
+  Logger.log('applyDesignMapTitles9: %s written, %s skipped, %s text header(s).', written, skipped.length, headersWritten);
+  return { written: written, skipped: skipped, headersWritten: headersWritten, headersSkipped: headersSkipped };
 }
 
 

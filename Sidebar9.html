@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar9.html | Last updated on 2026-12-06 at 12:00 MST
+<!-- Blueprint Tools — Sidebar9.html | Last updated on 2026-12-08 at 01:10 MST
 
      UI for the "Design Map → Dev Tab (Module Titles, Objectives, & More)" tool
      (Code9.gs). The Module Titles panel
@@ -273,6 +273,9 @@
       accent-color: #0033a0;
     }
 
+    .check-item > span { font-size: 12px; color: #333; padding-left: 23px; }
+    .check-item > span .state-badge { display: block; margin-left: 0; }
+
     .check-item label {
       font-size: 12px;
       color: #333;
@@ -545,6 +548,18 @@
       <h4 id="main-heading" tabindex="-1">1. Module Titles</h4>
       <p class="section-hint">Choose one of the module titles below or create a new one.</p>
       <div id="modules"></div>
+
+      <div id="th-wrap" class="hidden">
+        <p class="sub-head" id="th-heading">Text header titles</p>
+        <p class="section-hint">
+          Merged rows with no background color in the Course Design Map are
+          Canvas text headers. Each ticked title replaces &ldquo;[Title]&rdquo;
+          in the matching text header in the Development tab.
+        </p>
+        <div role="group" aria-labelledby="th-heading">
+          <ul id="th-list" class="check-list"></ul>
+        </div>
+      </div>
     </section>
 
     <hr class="divider">
@@ -963,6 +978,7 @@
     $('alerts').innerHTML = alerts;
 
     renderModules();
+    renderTextHeaders(data.textHeaders || []);
     renderObjectivesPicker();
     renderModulePicker();
     renderMatchList();
@@ -1055,6 +1071,25 @@
         });
       }
     );
+  }
+
+  // Text header titles: one row per Course Design Map text header. Only the
+  // ones with an empty "[Title]" heading to fill get a checkbox; the others
+  // say why they will be left alone.
+  function renderTextHeaders(list) {
+    var html = list.map(function (h, i) {
+      var what = esc(h.module) + ' &mdash; &ldquo;' + esc(h.title) + '&rdquo;';
+      if (h.status === 'write') {
+        return '<li class="check-item"><input type="checkbox" id="th-' + i + '" data-key="' + esc(h.key) + '" checked>' +
+               '<label for="th-' + i + '">' + what + ' &rarr; ' + esc(h.devName) + '</label></li>';
+      }
+      var why = h.status === 'filled'
+        ? '<span class="state-badge locked">heading already reads &ldquo;' + esc(h.devName) + '&rdquo; &mdash; will not be changed</span>'
+        : '<span class="state-badge">no matching text header in the Development tab. Add one to the Course Pattern Table and run Add Activity Titles, or add it by hand.</span>';
+      return '<li class="check-item"><span>' + what + ' ' + why + '</span></li>';
+    }).join('');
+    $('th-list').innerHTML = html;
+    if (list.length) show('th-wrap'); else hide('th-wrap');
   }
 
   // ── 2. Objectives ──────────────────────────────────────────
@@ -1347,6 +1382,11 @@
     // every heading in the document only to skip all of them.
     var hasTitles = false;
     for (var key in titles) { hasTitles = true; break; }
+    var textHeaders = {};
+    Array.prototype.forEach.call(
+      document.querySelectorAll('#th-list input[type="checkbox"]:checked'),
+      function (cb) { textHeaders[cb.getAttribute('data-key')] = true; hasTitles = true; }
+    );
 
     RUN = {
       start:        Date.now(),
@@ -1386,7 +1426,7 @@
       google.script.run
         .withSuccessHandler(onTitlesDone)
         .withFailureHandler(onRunError)
-        .applyDesignMapTitles9({ titles: titles });
+        .applyDesignMapTitles9({ titles: titles, textHeaders: textHeaders });
     } else {
       setProgress(0, 'Reading the Development tab…');
       runNextChunk();
@@ -1478,6 +1518,9 @@
 
     var lines = ['✅ Development tab updated.', ''];
     lines.push('Module titles written: ' + t.written);
+    if (t.headersWritten || (t.headersSkipped && t.headersSkipped.length)) {
+      lines.push('Text header titles written: ' + (t.headersWritten || 0));
+    }
     lines.push('Module Overviews filled: ' + a.objectives);
     lines.push('Activity note blocks pasted: ' + a.notes);
 
@@ -1493,6 +1536,7 @@
 
     section('Titles left alone (%n) — these headings no longer have the "Title" placeholder:',
             t.skipped);
+    section('Text headers left alone (%n):', t.headersSkipped);
     section('Module Overviews left alone (%n):', a.objectivesSkipped);
     section('Activity notes left alone (%n):',   a.notesSkipped);
     section('Course Design Map rows with nowhere to go (%n):', a.unmatched);
@@ -1512,6 +1556,8 @@
     $('alerts').innerHTML          = '';
     $('alerts').removeAttribute('role');
     $('modules').innerHTML         = '';
+    $('th-list').innerHTML         = '';
+    hide('th-wrap');
     $('module-picker').innerHTML     = '';
     $('objectives-picker').innerHTML = '';
     $('match-list').innerHTML        = '';
