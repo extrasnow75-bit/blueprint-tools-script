@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-08 at 02:10 MST
+// Last updated on 2026-12-08 at 02:25 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-08 02:10';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-08 02:25';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -366,7 +366,8 @@ function reportKind13_(format) {
 function saveStatusReport13(report, dest, format, replace) {
   var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
   var plain = (format === 'plain' || format === 'plainshort');
-  var lines = plain ? plainLines13_(report, format === 'plainshort').map(function (t) { return { text: t, h: 0 }; }) : reportLines13_(report);
+  var lines = plain ? plainLines13_(report, format === 'plainshort').map(function (t) { return { text: t, h: 0 }; })
+                    : function (body) { writeStyledReport13_(body, report); };
   var kind = reportKind13_(format), title = 'Status Check ' + stamp + kind;
   if (replace) {
     var doc = DocumentApp.getActiveDocument();
@@ -469,6 +470,7 @@ function saveLines13_(lines, title, dest, blueprintName) {
 }
 
 function writeLines13_(body, lines) {
+  if (typeof lines === 'function') { lines(body); return; }   // a styled writer (full report)
   lines.forEach(function (l) {
     if (typeof l.bar === 'number') { barLine13_(body, l.text, l.bar); return; }
     var p = body.appendParagraph(l.text);
@@ -502,6 +504,287 @@ function barLine13_(body, label, pct) {
     var n = Math.round(pct / 5);
     body.appendParagraph(new Array(n + 1).join('\u2588') + new Array(21 - n).join('\u2591'));
   }
+}
+
+
+// ── STYLED FULL REPORT ───────────────────────────────────────
+// The "Full graphical report" saved to a tab or a Google Doc, styled like
+// Greg's early results mockup (2026-12-08): a blue headline box with a stacked
+// stage bar and a colour key, stage tiles, and one card per module (time
+// estimate with a coloured label, handed-off count with the module's bar).
+// Docs can't fill a cell with a pattern, so "struck through" segments hold a
+// small striped picture (HATCH_PNG_13). UNVERIFIED in a real document: image
+// sizing inside table cells, and tables inside table cells (the bars in the
+// boxes and cards). If anything throws, the plain-heading version
+// (reportLines13_) is written instead, so a save never fails on styling.
+
+var STAGE_COLOR_13 = { untouched: '#cccccc', drafted: '#ffffff', green: '#b9e0c5', purple: '#d9d2e9', revised: '#ffe14d', built: null };
+var BAR_ORDER_13 = ['green', 'purple', 'revised', 'built', 'drafted', 'untouched'];
+var KEY_LABEL_13 = { green: 'Green', purple: 'Purple', revised: 'Yellow', built: 'Struck through', drafted: 'Drafted, not highlighted', untouched: 'Untouched template' };
+var BAR_CELLS_13 = 40;
+var BLUE_13 = '#0033a0';
+// 12 x 12 PNG, grey diagonal stripes on white: the "struck through" pattern.
+var HATCH_PNG_13 = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAI0lEQVR42mNIS0v7DwO42AwEVQDZDARVQE0iaCPDqJuIchMAREdt1IcH97EAAAAASUVORK5CYII=';
+
+function hatchBlob13_() {
+  return Utilities.newBlob(Utilities.base64Decode(HATCH_PNG_13), 'image/png', 'struck-through.png');
+}
+
+function writeStyledReport13_(body, r) {
+  try {
+    styledReport13_(body, r);
+  } catch (e) {
+    body.clear();
+    writeLines13_(body, reportLines13_(r));
+    body.appendParagraph('(The styled layout could not be built: ' + (e && e.message ? e.message : e) + '. This is the plain version.)')
+      .setHeading(DocumentApp.ParagraphHeading.NORMAL).editAsText().setItalic(true).setForegroundColor('#666666');
+  }
+}
+
+function styledReport13_(body, r) {
+  var W = body.getPageWidth() - body.getMarginLeft() - body.getMarginRight();   // points
+  if (!(W > 100)) W = 468;
+  var H = DocumentApp.ParagraphHeading;
+
+  var t = body.appendParagraph('Development Status Check').setHeading(H.HEADING1);
+  t.editAsText().setForegroundColor(BLUE_13);
+  sty13_(body.appendParagraph(r.blueprint + ' · checked ' + r.when + ' · ' + r.totals.activities + ' activities · ' + countText13_(r)), 10, '#666666');
+
+  if (r.media && r.media.found && r.media.flagged.length) {
+    var n = r.media.flagged.length;
+    alertBox13_(body, W, n + ' completed media ' + (n === 1 ? 'item is' : 'items are') + ' not yet added to the Dev tab (see Media deliverables, below).');
+  }
+
+  if (r.checks.stage) {
+    var T = r.totals, sm = T.summary || {}, tot = T.activities;
+    // Headline box: one cell, thick blue border.
+    var box = body.appendTable([['']]);
+    box.setBorderWidth(2.25).setBorderColor(BLUE_13);
+    var bc = pad13_(box.getRow(0).getCell(0), 10, 12);
+    var hp = bc.getChild(0).asParagraph();
+    var big = sm.handedOff + ' of ' + tot;
+    hp.setText(big + ' activities have been handed off to the Dev team (' + pctOf13_(sm.handedOff, tot) + '%)');
+    hp.editAsText().setFontSize(11).setForegroundColor('#222222')
+      .setFontSize(0, big.length - 1, 22).setBold(0, big.length - 1, true).setForegroundColor(0, big.length - 1, BLUE_13);
+    stageBar13_(bc, T.stages, tot, W - 24);
+    colorKey13_(bc.appendParagraph(''));
+    sty13_(bc.appendParagraph('Handed off = green, purple, yellow or struck through. Struck through means the Dev team has completed it. ' +
+      'Red builder instructions and cyan or blue notes are ignored.'), 9, '#666666');
+    spacer13_(body);
+
+    // Stage tiles: 3 rows x 2 columns.
+    var keys = ['untouched', 'drafted', 'green', 'purple', 'revised', 'built'];
+    var tiles = body.appendTable([['', ''], ['', ''], ['', '']]);
+    tiles.setBorderWidth(1).setBorderColor('#bbbbbb');
+    keys.forEach(function (k, i) {
+      var cell = pad13_(tiles.getRow(Math.floor(i / 2)).getCell(i % 2), 6, 10);
+      var p = cell.getChild(0).asParagraph();
+      swatch13_(p, k, 14);
+      var num = ' ' + T.stages[k] + ' ';
+      var tx = p.appendText(num);
+      tx.setFontSize(18).setBold(true).setForegroundColor('#222222');
+      var lab = p.appendText(STAGE_LABEL_13[k] + ' · ' + pctOf13_(T.stages[k], tot) + '%');
+      lab.setFontSize(9).setBold(false).setForegroundColor('#555555');
+    });
+    spacer13_(body);
+
+    [['Not started (untouched + drafted, not highlighted)', sm.notStarted],
+     ['Approved by faculty and designer, not yet reviewed (green or yellow)', sm.approved],
+     ['Completed by the Dev team (struck through)', sm.devDone]].forEach(function (x) {
+      sty13_(body.appendParagraph(x[0] + ': ' + x[1] + ' (' + pctOf13_(x[1], tot) + '%)'), 10, '#333333');
+    });
+    Object.keys(T.mostly || {}).forEach(function (k) {
+      sty13_(body.appendParagraph('Mostly ' + k + ' (counted as drafted, waiting on a few pieces): ' + T.mostly[k]), 10, '#333333');
+    });
+  }
+  if (r.checks.links) sty13_(body.appendParagraph('Settings table links: ' + r.totals.linksPresent + ' of ' + r.totals.linksExpected +
+    ' (' + pctOf13_(r.totals.linksPresent, r.totals.linksExpected) + '%)'), 10, '#333333');
+
+  if (r.home) {
+    section13_(body, 'Home and Syllabus');
+    sty13_(body.appendParagraph('Home: ' + regionText13_(r.home, false)), 10, '#333333');
+    sty13_(body.appendParagraph('Syllabus: ' + regionText13_(r.syllabus, true)), 10, '#333333');
+    sty13_(body.appendParagraph('Instructor Guide: ' + r.resources.guide + ' · Course Suggestions Document: ' + r.resources.suggestions), 10, '#333333');
+  }
+
+  if (r.themes) {
+    section13_(body, 'By activity theme');
+    themeGroups13_(r).forEach(function (g) {
+      var p = body.appendParagraph(g.name + ': ' + g.pct + '% complete · ' + g.ready + ' of ' + g.count + ' handed off');
+      sty13_(p, 10, '#222222'); p.editAsText().setBold(0, g.name.length, true);
+      if (r.checks.stage) stageBar13_(body, countStages13_(g.acts), g.acts.length, W);
+      sty13_(body.appendParagraph(g.acts.map(function (x) { return x.moduleShort + ' ' + x.pct + '%'; }).join(' · ')), 9, '#666666');
+    });
+  }
+
+  section13_(body, 'Module by module');
+  if (r.time) sty13_(body.appendParagraph('Time target per module: ' + r.time.min + ' – ' + r.time.max + ' hrs'), 10, '#555555');
+  r.modules.forEach(function (m) {
+    var rows = [['']];
+    if (m.time) rows.push(['']);
+    if (r.checks.stage) rows.push(['']);
+    var card = body.appendTable(rows);
+    card.setBorderWidth(1).setBorderColor('#a9b8d6');
+    var head = pad13_(card.getRow(0).getCell(0), 6, 12).setBackgroundColor('#eef3fb');
+    var hp2 = head.getChild(0).asParagraph().setText(m.label);
+    hp2.editAsText().setFontSize(12).setBold(true).setForegroundColor('#222222');
+    var ri = 1;
+    if (m.time) {
+      var tc = pad13_(card.getRow(ri++).getCell(0), 6, 12);
+      label13_(tc.getChild(0).asParagraph(), 'TIME ESTIMATE');
+      var tp = tc.appendParagraph('');
+      tp.appendText(m.time.total + '  ').setFontSize(16).setBold(true).setForegroundColor('#222222').setBackgroundColor(null);
+      var st = m.time.status || {}, pill = { ok: ['#e6f4ea', '#1e6b2e', '✓ Within target range'],
+        under: ['#fff4ce', '#5c4400', '▼ Under target by ' + st.diff], over: ['#fde7e7', '#8a1c1c', '▲ Over target by ' + st.diff] }[st.type];
+      if (pill) tp.appendText(' ' + pill[2] + ' ').setFontSize(9).setBold(true).setForegroundColor(pill[1]).setBackgroundColor(pill[0]);
+      if (r.time) sty13_(tc.appendParagraph('Target is ' + r.time.min + ' – ' + r.time.max + ' hrs'), 9, '#666666');
+    }
+    if (r.checks.stage) {
+      var sc = pad13_(card.getRow(ri).getCell(0), 6, 12);
+      label13_(sc.getChild(0).asParagraph(), 'HANDED OFF TO THE DEV TEAM');
+      var sp = sc.appendParagraph('');
+      sp.appendText(m.ready + ' of ' + m.activities.length).setFontSize(16).setBold(true).setForegroundColor('#222222');
+      sp.appendText('  · ' + m.pct + '% complete').setFontSize(9).setBold(false).setForegroundColor('#666666');
+      stageBar13_(sc, m.counts, m.activities.length, W - 24);
+    }
+    m.activities.forEach(function (a) {
+      var li = body.appendListItem('').setGlyphType(DocumentApp.GlyphType.BULLET);
+      if (a.stage) { swatch13_(li, a.stage, 9); li.appendText(' '); }
+      li.appendText(a.title).setFontSize(10).setBold(false).setForegroundColor('#222222').setBackgroundColor(null);
+      li.appendText((a.tool ? ' (' + a.tool + ')' : '') + (a.stage ? ' · ' + stageText13_(a) + ' · ' + a.pct + '%' : ''))
+        .setFontSize(9).setForegroundColor('#666666');
+      if (a.link === 'missing') li.appendText(' · no settings table link').setFontSize(9).setBold(true).setForegroundColor('#8a1c1c');
+    });
+    spacer13_(body);
+  });
+
+  if (r.finalized) {
+    section13_(body, 'Settings table tabs');
+    sty13_(body.appendParagraph(r.finalized.ticked + ' of ' + r.finalized.counted + ' tabs are marked finalized.'), 10, '#222222');
+    r.finalized.tabs.forEach(function (ft) {
+      var ok = ft.state === 'ticked';
+      var li = body.appendListItem('').setGlyphType(DocumentApp.GlyphType.BULLET);
+      li.appendText(ft.name + ': ').setFontSize(10).setForegroundColor('#222222');
+      li.appendText(ft.state === 'none' ? 'no finalize box found' : (ok ? '✓ finalized' : '✗ not finalized'))
+        .setFontSize(10).setBold(true).setForegroundColor(ok ? '#1e6b2e' : '#8a1c1c');
+    });
+  }
+
+  if (r.media && r.media.found) {
+    section13_(body, 'Media deliverables (Creative Brief tab)');
+    if (r.media.flagged.length) {
+      var n2 = r.media.flagged.length;
+      alertBox13_(body, W, n2 + ' completed ' + (n2 === 1 ? 'item' : 'items') + ' not yet added to the Dev tab',
+        r.media.flagged.map(function (i) { return i.type + ': ' + i.title + (i.row ? ' (row ' + i.row + ')' : ''); }));
+    } else {
+      sty13_(body.appendParagraph('No completed media is waiting to be added to the Dev tab.'), 10, '#1e6b2e');
+    }
+    r.media.reverse.forEach(function (i) { sty13_(body.appendParagraph('Ticked but no Final Link: ' + i.type + ': ' + i.title), 10, '#5c4400'); });
+    Object.keys(r.media.byStatus).forEach(function (k) {
+      if (k !== 'Cancelled') sty13_(body.appendParagraph(k + ': ' + r.media.byStatus[k]), 10, '#333333');
+    });
+  }
+  if (r.notes && r.notes.length) {
+    section13_(body, 'Notes');
+    r.notes.forEach(function (n3) { sty13_(body.appendParagraph(n3), 10, '#333333'); });
+  }
+}
+
+/** Stage counts of a list of activities. */
+function countStages13_(acts) {
+  var c = {};
+  acts.forEach(function (a) { if (a.stage) c[a.stage] = (c[a.stage] || 0) + 1; });
+  return c;
+}
+
+/** PURE. How many of `cells` bar cells each stage gets (largest remainder, so they always add up). */
+function barCells13(counts, total, cells) {
+  var raw = BAR_ORDER_13.map(function (k) { return total ? cells * (counts[k] || 0) / total : 0; });
+  var n = raw.map(Math.floor), left = cells - n.reduce(function (a, b) { return a + b; }, 0);
+  if (!total) { n[BAR_ORDER_13.indexOf('untouched')] = cells; return n; }
+  raw.map(function (v, i) { return [v - n[i], i]; }).sort(function (a, b) { return b[0] - a[0]; })
+    .forEach(function (x) { if (left > 0 && x[0] > 0) { n[x[1]]++; left--; } });
+  return n;
+}
+
+/** A stacked stage bar: a one-row table of BAR_CELLS_13 shaded cells, appended to `container` (body or cell). */
+function stageBar13_(container, counts, total, width) {
+  var n = barCells13(counts, total, BAR_CELLS_13), colors = [];
+  BAR_ORDER_13.forEach(function (k, i) { for (var j = 0; j < n[i]; j++) colors.push(k); });
+  var row = [];
+  for (var i = 0; i < BAR_CELLS_13; i++) row.push('');
+  var t = container.appendTable([row]);
+  t.setBorderWidth(0.5).setBorderColor('#999999');
+  var cw = Math.floor(width / BAR_CELLS_13 * 10) / 10, hatch = null;
+  for (var c = 0; c < BAR_CELLS_13; c++) {
+    t.setColumnWidth(c, cw);
+    var cell = t.getRow(0).getCell(c).setPaddingTop(0).setPaddingBottom(0).setPaddingLeft(0).setPaddingRight(0);
+    var p = cell.getChild(0).asParagraph().setSpacingBefore(0).setSpacingAfter(0).setLineSpacing(1);
+    var k = colors[c] || 'untouched';
+    if (k === 'built') {
+      hatch = hatch || hatchBlob13_();
+      var img = p.appendInlineImage(hatch);
+      img.setWidth(Math.max(4, Math.round(cw * 4 / 3) - 1)).setHeight(10);    // points to pixels
+    } else {
+      cell.setBackgroundColor(STAGE_COLOR_13[k]);
+      p.editAsText().setFontSize(6);
+    }
+  }
+  return t;
+}
+
+/** A small stage swatch at the end of paragraph p: a coloured square, or the striped picture for struck through. */
+function swatch13_(p, stage, px) {
+  if (stage === 'built') {
+    p.appendInlineImage(hatchBlob13_()).setWidth(px).setHeight(px);
+    return;
+  }
+  var ch = stage === 'drafted' ? '□' : '■';
+  p.appendText(ch).setFontSize(Math.round(px * 0.9)).setBold(false)
+    .setForegroundColor(stage === 'drafted' ? '#777777' : STAGE_COLOR_13[stage] || '#cccccc');
+}
+
+/** The colour key under the headline bar. */
+function colorKey13_(p) {
+  BAR_ORDER_13.forEach(function (k, i) {
+    if (i) p.appendText('    ').setFontSize(8);
+    swatch13_(p, k, 9);
+    p.appendText(' ' + KEY_LABEL_13[k]).setFontSize(8).setBold(false).setForegroundColor('#444444');
+  });
+  return p;
+}
+
+function alertBox13_(body, W, title, items) {
+  var t = body.appendTable([['']]);
+  t.setBorderWidth(2).setBorderColor('#8a1c1c');
+  var c = pad13_(t.getRow(0).getCell(0), 8, 12).setBackgroundColor('#fde7e7');
+  c.getChild(0).asParagraph().setText(title).editAsText().setFontSize(11).setBold(true).setForegroundColor('#5c1111');
+  (items || []).forEach(function (s) {
+    c.appendListItem(s).setGlyphType(DocumentApp.GlyphType.BULLET).editAsText().setFontSize(10).setBold(false).setForegroundColor('#5c1111');
+  });
+  spacer13_(body);
+}
+
+function pad13_(cell, v, h) {
+  return cell.setPaddingTop(v).setPaddingBottom(v).setPaddingLeft(h).setPaddingRight(h);
+}
+function sty13_(p, size, color) {
+  p.setHeading(DocumentApp.ParagraphHeading.NORMAL);
+  if (p.getText()) p.editAsText().setFontSize(size).setForegroundColor(color).setBold(false);
+  return p;
+}
+function label13_(p, text) {
+  p.setText(text).editAsText().setFontSize(8).setBold(true).setForegroundColor('#555555');
+  return p;
+}
+function section13_(body, text) {
+  var p = body.appendParagraph(text).setHeading(DocumentApp.ParagraphHeading.HEADING2);
+  p.editAsText().setForegroundColor(BLUE_13).setBold(true);
+  return p;
+}
+/** A short empty line after a table, so the next table doesn't touch it. */
+function spacer13_(body) {
+  return body.appendParagraph('').setHeading(DocumentApp.ParagraphHeading.NORMAL).setSpacingAfter(0);
 }
 
 
