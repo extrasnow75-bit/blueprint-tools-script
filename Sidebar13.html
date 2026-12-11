@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-08 at 02:10 MST
+<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-11 at 09:00 MST
 
      UI for "Development Status Check" (Code13.gs). Setup screen built to
      docs/dev-handoff/mockups/Main.png; results to StatusResultsB.png, in the
@@ -161,6 +161,7 @@
   <hr>
   <div id="spin" class="spin" hidden aria-live="polite"><div id="spinTxt">Checking…</div><div class="pbar" id="spinPbar"><i id="spinBar"></i></div><div id="spinNote" class="m sh"></div></div>
   <button class="btn" type="button" id="runBtn">Run the check</button>
+  <div id="runErr" class="err" hidden role="alert"></div>
 </div>
 
 <div id="results" hidden></div>
@@ -190,6 +191,18 @@ var T_INIT = startTimer('loadTxt', 'loadBar', 'Reading the blueprint…', +lsGet
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function showErr(m) { var e = $('err'); e.hidden = !m; e.textContent = m || ''; }
+// Errors from "Run the check" show right under the button the user just pressed.
+function showRunErr(m) {
+  var e = $('runErr'); e.hidden = !m; e.textContent = m || '';
+  if (m) e.scrollIntoView({ block: 'nearest' });
+}
+function friendlyErr13(e) {
+  var m = String(e && e.message || e || '');
+  if (/memory/i.test(m)) return 'This blueprint is too large to check in one go (Google ran out of memory). ' +
+    'Try again with fewer checks ticked (for example “Media deliverables”) or fewer sections ticked. ' +
+    'If it keeps happening, tell Greg. (' + m + ')';
+  return m;
+}
 
 google.script.run.withSuccessHandler(onInit).withFailureHandler(function (e) { stopTimer(); $('loading').hidden = true; showErr('Could not start: ' + (e && e.message || e)); }).getStatusInit13();
 
@@ -298,7 +311,7 @@ $('loadBtn').addEventListener('click', function () {
 });
 
 $('runBtn').addEventListener('click', function () {
-  showErr('');
+  showErr(''); showRunErr('');
   var checks = { stage: $('kStage').checked, home: $('kHome').checked, links: $('kLinks').checked, time: $('kTime').checked, finalized: $('kFin').checked, media: $('kMedia').checked };
   var gids = Array.prototype.map.call(document.querySelectorAll('.tb:checked'), function (c) { return c.value; });
   var themes = Array.prototype.map.call(document.querySelectorAll('.th:checked'), function (c) { return c.value; });
@@ -311,15 +324,20 @@ $('runBtn').addEventListener('click', function () {
     stopTimer(); REPORT = r; $('spin').hidden = true; $('runBtn').disabled = false;
     if (INIT) INIT.timing = { ms: r.ms, acts: r.totals.activities };
     $('setup').hidden = true; render(r);
-  }).withFailureHandler(function (e) { stopTimer(); $('spin').hidden = true; $('runBtn').disabled = false; showErr(e && e.message || e); })
+  }).withFailureHandler(function (e) { stopTimer(); $('spin').hidden = true; $('runBtn').disabled = false; showRunErr('Could not finish the check: ' + friendlyErr13(e)); })
     .runStatusCheck13({ credits: $('credits').value, weeks: $('weeks').value, modulesPerWeek: $('mpw').value, tableId: tableId, tabGids: gids, checks: checks, themes: themes, devTabId: $('devTab').value, timeSections: Array.prototype.map.call(document.querySelectorAll('.ts:checked'), function (c) { return c.value; }) });
 });
 
-function saveIt(dest, format, replace, then) {
-  var box = $('saveMsg'); box.innerHTML += '<div>Saving…</div>';
-  google.script.run.withSuccessHandler(function (s) { box.innerHTML += '<div>Saved: <a href="' + esc(s.url) + '">' + esc(s.label) + '</a></div>'; if (then) then(); })
-    .withFailureHandler(function (e) { box.innerHTML += '<div class="bad">Could not save: ' + esc(e && e.message || e) + '</div>'; if (then) then(); })
-    .saveStatusReport13(REPORT, dest, format, !!replace);
+function saveIt(dest, format, replace, then, tabId, title) {
+  var box = $('saveMsg'); if (!tabId) box.innerHTML += '<div>Saving…</div>';
+  var fail = function (e) { box.innerHTML += '<div class="bad">Could not save: ' + esc(e && e.message || e) + '</div>'; if (then) then(); };
+  google.script.run.withSuccessHandler(function (s) {
+    if (s && s.needTab) {   // new tab: make it first (Docs API), then write into it in a second call
+      google.script.run.withSuccessHandler(function (t) { saveIt(dest, format, false, then, t.tabId, s.title); }).withFailureHandler(fail).createReportTab13(s.title);
+      return;
+    }
+    box.innerHTML += '<div>Saved: <a href="' + esc(s.url) + '" target="_blank" rel="noopener">' + esc(s.label) + '</a></div>'; if (then) then();
+  }).withFailureHandler(fail).saveStatusReport13(REPORT, dest, format, !!replace, tabId || null, title || null);
 }
 
 var LABEL = { untouched: 'Untouched template', drafted: 'Drafted, not highlighted', green: 'Ready for QA (green)', purple: 'Approved by QA (purple)', revised: 'Revised (yellow)', built: 'Completed by the Dev team (struck through)' };

@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-08 at 02:25 MST
+// Last updated on 2026-12-11 at 09:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-08 02:25';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-11 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -81,7 +81,7 @@ function getStatusInit13() {
   var tabs = listTabs13_(doc), guess = guessDevTab13_(tabs);
   var out = { devOk: tabs.length > 0, tabs: tabs, devTabId: guess ? guess.id : '', guessed: !!guess, course: {}, modules: 0, extras: 0, table: null, tableError: null, tableUrl: null, hasBrief: false, themes: [] };
   var dash = dashboardTab10_(doc).body, structured = null;
-  try { structured = Docs.Documents.get(doc.getId(), { includeTabsContent: true }); } catch (eDoc) { structured = null; }
+  try { structured = docsJson11_(doc); } catch (eDoc) { structured = null; }
   var cr = dashValue13_(doc, dash, /^\s*credits?\b/i, structured), wk = dashValue13_(doc, dash, /^\s*course\s*length\b/i, structured);
   out.course = { credits: parseNumber13_(cr), weeks: parseNumber13_(wk), modulesPerWeek: 1, creditsText: cr || '', weeksText: wk || '' };
   if (guess) {
@@ -363,12 +363,13 @@ function reportKind13_(format) {
  * sidebar asks the user to confirm first (previewStatusReplace13); only reports
  * named "Status Check <date> <kind>" are ever touched.
  */
-function saveStatusReport13(report, dest, format, replace) {
+function saveStatusReport13(report, dest, format, replace, tabId, title0) {
   var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
   var plain = (format === 'plain' || format === 'plainshort');
   var lines = plain ? plainLines13_(report, format === 'plainshort').map(function (t) { return { text: t, h: 0 }; })
                     : function (body) { writeStyledReport13_(body, report); };
-  var kind = reportKind13_(format), title = 'Status Check ' + stamp + kind;
+  var kind = reportKind13_(format), title = title0 || ('Status Check ' + stamp + kind);
+  if (dest === 'tab' && tabId) return writeIntoNewTab13_(tabId, title, lines);
   if (replace) {
     var doc = DocumentApp.getActiveDocument();
     if (dest === 'tab') {
@@ -377,8 +378,7 @@ function saveStatusReport13(report, dest, format, replace) {
         var body = pt.tab.asDocumentTab().getBody();
         body.clear();
         writeLines13_(body, lines);
-        var renamed = false;
-        try { pt.tab.setTitle(title); renamed = true; } catch (e) { /* older runtimes: keep the old name */ }
+        var renamed = renameTab13_(doc, pt.tab.getId(), title);
         return { url: doc.getUrl() + '?tab=' + encodeURIComponent(pt.tab.getId()), label: 'Replaced the contents of tab “' + (renamed ? title : pt.name) + '”' };
       }
     } else if (dest === 'doc') {
@@ -435,6 +435,39 @@ function findPriorDoc13_(doc, kind) {
   return best;
 }
 
+/**
+ * Step 1 of saving to a new tab: adds an empty tab at the end of this blueprint
+ * through the Docs API (DocumentApp has no way to add one). Returns {tabId}.
+ */
+function createReportTab13(title) {
+  var id = DocumentApp.getActiveDocument().getId();
+  var res = Docs.Documents.batchUpdate({ requests: [{ addDocumentTab: { tabProperties: { title: String(title).slice(0, 100) } } }] }, id);
+  var rep = (res.replies || [])[0] || {};
+  var tabId = rep.addDocumentTab && rep.addDocumentTab.tabProperties && rep.addDocumentTab.tabProperties.tabId;
+  if (!tabId) throw new Error('Google did not return the new tab.');
+  return { tabId: tabId };
+}
+
+/** Step 2: writes the report into the tab made by createReportTab13. */
+function writeIntoNewTab13_(tabId, title, lines) {
+  var doc = DocumentApp.getActiveDocument();
+  var tab = doc.getTab(tabId);
+  if (!tab) throw new Error('The new tab “' + title + '” was made but could not be opened. Close and reopen the blueprint, then delete that empty tab and try again.');
+  var body = tab.asDocumentTab().getBody();
+  body.clear();
+  writeLines13_(body, lines);
+  return { url: doc.getUrl() + '?tab=' + encodeURIComponent(tabId), label: 'New tab “' + title + '” in this blueprint' };
+}
+
+/** Renames a tab through the Docs API (DocumentApp can't). Returns true when it worked. */
+function renameTab13_(doc, tabId, title) {
+  try {
+    doc.saveAndClose();   // write the new contents first
+    Docs.Documents.batchUpdate({ requests: [{ updateDocumentTabProperties: { tabProperties: { tabId: tabId, title: String(title).slice(0, 100) }, fields: 'title' } }] }, doc.getId());
+    return true;
+  } catch (e) { return false; }
+}
+
 /** Plain text version for the sidebar's copy box (e.g. to paste into QuickBase). */
 function statusPlainText13(report, short) {
   return plainLines13_(report, !!short).join('\n');
@@ -446,15 +479,15 @@ function statusPlainText13(report, short) {
  * Version Check (Code14.gs). Never touches existing content.
  * @returns {{url: string, label: string}}
  */
-function saveLines13_(lines, title, dest, blueprintName) {
+function saveLines13_(lines, title, dest, blueprintName, tabId) {
   var doc = DocumentApp.getActiveDocument();
   if (dest === 'tab') {
-    if (typeof doc.addTab !== 'function') throw new Error('This version of Apps Script cannot add a tab from a script. Use “new Google Doc” instead.');
-    var tab = doc.addTab(title);
-    var body = tab.asDocumentTab().getBody();
-    body.clear();
-    writeLines13_(body, lines);
-    return { url: doc.getUrl(), label: 'New tab “' + title + '” in this blueprint' };
+    // DocumentApp can't add a tab (Greg's test, 2026-12-11: "This version of Apps
+    // Script cannot add a tab"). The sidebar first calls createReportTab13 (Docs
+    // API), then calls again with the new tab's id, because DocumentApp only sees
+    // the new tab in a later server call.
+    if (!tabId) return { needTab: true, title: title };
+    return writeIntoNewTab13_(tabId, title, lines);
   }
   if (dest === 'doc') {
     var nd = DocumentApp.create((blueprintName || doc.getName()) + ' - ' + title);
@@ -1117,7 +1150,7 @@ function dashValue13_(doc, dashBody, labelRe, structured) {
 function readDashChip13_(doc, labelRe, structured) {
   var tab = null;
   // Pass an already-downloaded document (Docs API) to avoid downloading it again for every field.
-  flattenDocsTabs_(structured || Docs.Documents.get(doc.getId(), { includeTabsContent: true })).forEach(function (t) {
+  flattenDocsTabs_(structured || docsJson11_(doc)).forEach(function (t) {
     if (!tab && /dashboard/i.test((t.tabProperties || {}).title || '')) tab = t;
   });
   if (!tab) return '';
@@ -1244,7 +1277,7 @@ function finalizedState13_(sheet) {
  * The box is never written.
  */
 function mediaReport13_(doc) {
-  var structured = Docs.Documents.get(doc.getId(), { includeTabsContent: true });
+  var structured = docsJson11_(doc);
   var tab = null;
   flattenDocsTabs_(structured).forEach(function (t) {
     if (!tab && /^\s*creative brief\s*$/i.test((t.tabProperties || {}).title || '')) tab = t;
@@ -1461,7 +1494,7 @@ function resourceState13_(body, phraseRe, ctx) {
   if (addressUnderHeading13_(body, phraseRe)) return 'linked';
   if (ctx) {
     try {
-      if (!ctx.structured) ctx.structured = Docs.Documents.get(ctx.doc.getId(), { includeTabsContent: true });
+      if (!ctx.structured) ctx.structured = docsJson11_(ctx.doc);
       if (linkUnderHeadingApi13_(ctx.structured, ctx.tabId, phraseRe)) return 'linked';
     } catch (e) { /* fall through: report what the simple checks found */ }
   }

@@ -4,7 +4,7 @@
 // Compares the script files in THIS document with the released versions on the
 // GitHub master branch, and says which files to paste again.
 // ------------------------------------------------------------
-// Last updated on 2026-11-03 at 12:15 MST
+// Last updated on 2026-12-11 at 09:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.5. UI: Sidebar14.html, a pop-up
@@ -37,7 +37,7 @@
 // SCOPES. UrlFetchApp: script.external_request (already present).
 // ============================================================
 
-var BP_VER_Code14 = '2026-11-03 12:15';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code14 = '2026-12-11 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var MANIFEST_URL_14 = 'https://raw.githubusercontent.com/extrasnow75-bit/blueprint-tools-script/master/version-manifest.json';
 var MAX_PROBE_14 = 40;
@@ -91,7 +91,7 @@ function runVersionCheck14() {
 }
 
 /** Optional output (Greg asked for it): a new blueprint tab or a new Google Doc. */
-function saveVersionReport14(res, dest) {
+function saveVersionReport14(res, dest, tabId, title0) {
   var lines = [{ text: 'Blueprint Tools Version Check', h: 1 }, { text: 'Checked ' + res.checkedAt + ' against the GitHub master branch.', h: 0 }];
   function list(title, rows, fmt) {
     if (!rows.length) return;
@@ -104,7 +104,7 @@ function saveVersionReport14(res, dest) {
   list('Newer than master', res.newer, function (r) { return r.file + ': yours ' + r.yours + ', master ' + r.master; });
   list('Not on master', res.extra, function (r) { return r.file + ': ' + r.yours; });
   if (res.newer.length || res.extra.length) lines.push({ text: 'You are likely working with test scripts that have not been officially released yet.', h: 0 });
-  return saveLines13_(lines, 'Version Check ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'), dest);
+  return saveLines13_(lines, title0 || ('Version Check ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm')), dest, null, tabId);
 }
 
 

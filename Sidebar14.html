@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar14.html | Last updated on 2026-11-03 at 12:15 MST
+<!-- Blueprint Tools — Sidebar14.html | Last updated on 2026-12-11 at 09:00 MST
 
      Pop-up dialog (modeless, so the document stays usable) for "Blueprint Tools Version Check" (Code14.gs).
      Despite the Sidebar name (kept to follow the Code#/Sidebar# naming rule) it
@@ -77,11 +77,16 @@ google.script.run.withSuccessHandler(function (r) {
   $('close').addEventListener('click', function () { google.script.host.close(); });
 }).runVersionCheck14();
 
-function save(dest) {
+function save(dest, tabId, title) {
   $('msg').textContent = 'Saving…';
-  google.script.run.withSuccessHandler(function (s) { $('msg').innerHTML = 'Saved: <a href="' + esc(s.url) + '">' + esc(s.label) + '</a>'; })
-    .withFailureHandler(function (e) { $('msg').innerHTML = '<span style="color:#8a1c1c">Could not save: ' + esc(e && e.message || e) + '</span>'; })
-    .saveVersionReport14(R, dest);
+  var fail = function (e) { $('msg').innerHTML = '<span style="color:#8a1c1c">Could not save: ' + esc(e && e.message || e) + '</span>'; };
+  google.script.run.withSuccessHandler(function (s) {
+    if (s && s.needTab) {   // new tab: make it first, then write into it
+      google.script.run.withSuccessHandler(function (t) { save(dest, t.tabId, s.title); }).withFailureHandler(fail).createReportTab13(s.title);
+      return;
+    }
+    $('msg').innerHTML = 'Saved: <a href="' + esc(s.url) + '">' + esc(s.label) + '</a>';
+  }).withFailureHandler(fail).saveVersionReport14(R, dest, tabId || null, title || null);
 }
 </script>
 </body>

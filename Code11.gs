@@ -6,7 +6,7 @@
 // activity's tool line (the "Link to settings tab" phrase, or the
 // "Module 1 Quiz Settings Tab" words Draft Settings Tables writes).
 // ------------------------------------------------------------
-// Last updated on 2026-12-07 at 17:38 MST
+// Last updated on 2026-12-11 at 09:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.2. Mockup: mockups/DeployB.png
@@ -39,7 +39,7 @@
 // ── CONSTANTS ────────────────────────────────────────────────
 
 // The words that get the link. Same phrase Add Activity Titles writes (SETTINGS_TAB_PHRASE, Code16.gs).
-var BP_VER_Code11 = '2026-12-07 17:38';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code11 = '2026-12-11 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var LINK_PHRASE_11 = 'Link to settings tab';
 
@@ -237,6 +237,28 @@ function applyDeploy11(state) {
  * ctx = {doc, tabId, structured}; build one with chipCtx11_. Used by Deploy, Draft and the
  * Status Check (Code13.gs).
  */
+// The Docs API copy of a whole blueprint can be very large (every tab, every
+// style), and the Status Check used to download it up to three times in one
+// run, which caused "out of memory" on big blueprints (Greg, 2026-12-11).
+// docsJson11_ downloads it once per run, keeping only each tab's id, title and
+// body: the only parts Deploy, Draft and the Status Check read. Tabs nest at
+// most three deep. If Google rejects the field list, the full copy is used.
+var DOCS_FIELDS_11 = (function () {
+  var t = 'tabProperties(tabId,title),documentTab(body)';
+  return 'tabs(' + t + ',childTabs(' + t + ',childTabs(' + t + ')))';
+})();
+var DOCS_CACHE_11 = null;   // {id, json}: lives only for one server call
+
+function docsJson11_(doc) {
+  var id = doc.getId();
+  if (DOCS_CACHE_11 && DOCS_CACHE_11.id === id) return DOCS_CACHE_11.json;
+  var json;
+  try { json = Docs.Documents.get(id, { includeTabsContent: true, fields: DOCS_FIELDS_11 }); }
+  catch (e) { json = Docs.Documents.get(id, { includeTabsContent: true }); }
+  DOCS_CACHE_11 = { id: id, json: json };
+  return json;
+}
+
 function chipCtx11_(doc, tabId) {
   return { doc: doc, tabId: tabId || devTabId11_(doc), structured: null, items: null, offset: 0, failed: false };
 }
@@ -261,7 +283,7 @@ function chipToolAt11_(ctx, body, h4) {
   if (!ctx || ctx.failed) return '';
   try {
     if (!ctx.items) {
-      if (!ctx.structured) ctx.structured = Docs.Documents.get(ctx.doc.getId(), { includeTabsContent: true });
+      if (!ctx.structured) ctx.structured = docsJson11_(ctx.doc);
       var tab = null;
       flattenDocsTabs_(ctx.structured).forEach(function (t) { if (!tab && (t.tabProperties || {}).tabId === ctx.tabId) tab = t; });
       if (!tab) { ctx.failed = true; return ''; }
