@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-11 at 09:00 MST
+<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-17 at 10:00 MST
 
      UI for "Development Status Check" (Code13.gs). Setup screen built to
      docs/dev-handoff/mockups/Main.png; results to StatusResultsB.png, in the
@@ -330,7 +330,18 @@ $('runBtn').addEventListener('click', function () {
 
 function saveIt(dest, format, replace, then, tabId, title) {
   var box = $('saveMsg'); if (!tabId) box.innerHTML += '<div>Saving…</div>';
-  var fail = function (e) { box.innerHTML += '<div class="bad">Could not save: ' + esc(e && e.message || e) + '</div>'; if (then) then(); };
+  var fail = function (e) {
+    var m = String(e && e.message || e || '');
+    var msg = /memory/i.test(m)
+      ? 'Google ran out of memory while writing the report' + (dest === 'tab' ? ' into this blueprint' : '') + '. ' +
+        (tabId ? 'An empty or half-written tab “' + (title || '') + '” may have been left; you can delete it. ' : '') +
+        (dest === 'tab' ? 'Try “New Google Doc” instead (it is lighter), or the plain report. ' : 'Try the plain report instead. ') +
+        'If it keeps happening, tell Greg. (' + m + ')'
+      : m;
+    box.innerHTML += '<div class="bad" role="alert">Could not save: ' + esc(msg) + '</div>';
+    box.scrollIntoView({ block: 'nearest' });
+    if (then) then();
+  };
   google.script.run.withSuccessHandler(function (s) {
     if (s && s.needTab) {   // new tab: make it first (Docs API), then write into it in a second call
       google.script.run.withSuccessHandler(function (t) { saveIt(dest, format, false, then, t.tabId, s.title); }).withFailureHandler(fail).createReportTab13(s.title);
@@ -450,7 +461,7 @@ function render(r) {
 
   if (r.finalized) {
     h += '<hr><p class="sec">Settings table tabs</p><p style="margin:0 0 4px"><b>' + r.finalized.ticked + ' of ' + r.finalized.counted + '</b> tabs are marked finalized.</p>' +
-      r.finalized.tabs.map(function (t) { return '<div class="kv"><span>' + esc(t.name) + '</span><b class="' + (t.state === 'unticked' ? 'bad' : '') + '">' + (t.state === 'ticked' ? '✓ finalized' : t.state === 'unticked' ? '✕ not finalized' : 'no finalize box found') + '</b></div>'; }).join('');
+      r.finalized.tabs.map(function (t) { return '<div class="kv"><span>' + esc(t.name) + '</span><b class="' + (t.state === 'unticked' ? 'bad' : '') + '">' + (t.state === 'ticked' ? '✓ finalized' : t.state === 'unticked' ? '✕ not finalized' + (t.boxes > 1 ? ' (' + t.boxTicked + ' of ' + t.boxes + ' boxes ticked)' : '') : 'no finalize box found') + '</b></div>'; }).join('');
   }
   if (r.media) {
     h += '<hr><p class="sec">Media deliverables (Creative Brief tab)</p>';

@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-11 at 09:00 MST
+// Last updated on 2026-12-17 at 10:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-11 09:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-17 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -59,7 +59,6 @@ var STAGE_LABEL_13 = {
 var STAGE_READY_13 = { green: true, purple: true, revised: true, built: true };
 
 var PLACEHOLDER_REF_RE_13 = /refer to the template blueprint customization/i;
-var FINALIZE_RE_13 = /settings are finalized/i;
 var MEDIA_STATUSES_13 = ['Not Started', 'In progress', 'Under review', 'Completed', 'Cancelled'];
 
 
@@ -218,7 +217,7 @@ function runStatusCheck13(opts) {
 
   var report = {
     when: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'MMM d, h:mm a'),
-    blueprint: doc.getName(),
+    blueprint: doc.getName(), docId: doc.getId(),
     checks: checks,
     modules: [], totals: { activities: 0, ready: 0, stages: { untouched: 0, drafted: 0, green: 0, purple: 0, revised: 0, built: 0 }, linksPresent: 0, linksExpected: 0, mostly: {} },
     home: null, syllabus: null, resources: null, finalized: null, media: null, time: null, notes: []
@@ -393,7 +392,7 @@ function saveStatusReport13(report, dest, format, replace, tabId, title0) {
       }
     }
   }
-  return saveLines13_(lines, title, dest, report.blueprint);
+  return saveLines13_(lines, title, dest, report.blueprint, null, report.docId);
 }
 
 /** Tells the sidebar which earlier reports a "replace" save would overwrite (nothing is changed here). */
@@ -479,8 +478,7 @@ function statusPlainText13(report, short) {
  * Version Check (Code14.gs). Never touches existing content.
  * @returns {{url: string, label: string}}
  */
-function saveLines13_(lines, title, dest, blueprintName, tabId) {
-  var doc = DocumentApp.getActiveDocument();
+function saveLines13_(lines, title, dest, blueprintName, tabId, blueprintId) {
   if (dest === 'tab') {
     // DocumentApp can't add a tab (Greg's test, 2026-12-11: "This version of Apps
     // Script cannot add a tab"). The sidebar first calls createReportTab13 (Docs
@@ -490,11 +488,14 @@ function saveLines13_(lines, title, dest, blueprintName, tabId) {
     return writeIntoNewTab13_(tabId, title, lines);
   }
   if (dest === 'doc') {
-    var nd = DocumentApp.create((blueprintName || doc.getName()) + ' - ' + title);
+    // With the blueprint's name and id passed in, the (possibly huge) blueprint is
+    // never opened here, which keeps memory use down.
+    var bp = (blueprintName && blueprintId) ? null : DocumentApp.getActiveDocument();
+    var nd = DocumentApp.create((blueprintName || bp.getName()) + ' - ' + title);
     writeLines13_(nd.getBody(), lines);
     nd.saveAndClose();
     try {
-      var parents = DriveApp.getFileById(doc.getId()).getParents();
+      var parents = DriveApp.getFileById(blueprintId || bp.getId()).getParents();
       if (parents.hasNext()) DriveApp.getFileById(nd.getId()).moveTo(parents.next());
     } catch (e) { /* stays in My Drive; the label says where it is */ }
     return { url: nd.getUrl(), label: 'New Google Doc “' + nd.getName() + '”' };
@@ -546,7 +547,7 @@ function barLine13_(body, label, pct) {
 // stage bar and a colour key, stage tiles, and one card per module (time
 // estimate with a coloured label, handed-off count with the module's bar).
 // Docs can't fill a cell with a pattern, so "struck through" segments hold a
-// small striped picture (HATCH_PNG_13). UNVERIFIED in a real document: image
+// small striped picture (hatchPng13, drawn to size). UNVERIFIED in a real document: image
 // sizing inside table cells, and tables inside table cells (the bars in the
 // boxes and cards). If anything throws, the plain-heading version
 // (reportLines13_) is written instead, so a save never fails on styling.
@@ -554,13 +555,63 @@ function barLine13_(body, label, pct) {
 var STAGE_COLOR_13 = { untouched: '#cccccc', drafted: '#ffffff', green: '#b9e0c5', purple: '#d9d2e9', revised: '#ffe14d', built: null };
 var BAR_ORDER_13 = ['green', 'purple', 'revised', 'built', 'drafted', 'untouched'];
 var KEY_LABEL_13 = { green: 'Green', purple: 'Purple', revised: 'Yellow', built: 'Struck through', drafted: 'Drafted, not highlighted', untouched: 'Untouched template' };
-var BAR_CELLS_13 = 40;
+// Bar widths are worked out in 1/BAR_UNITS_13 steps. Each bar is ONE cell per
+// stage that has activities (at most 6), not 40 cells: far fewer document
+// elements, which matters when writing into a large blueprint (Greg's
+// "Out of memory" on Create report, 2026-12-17).
+var BAR_UNITS_13 = 100;
 var BLUE_13 = '#0033a0';
-// 12 x 12 PNG, grey diagonal stripes on white: the "struck through" pattern.
-var HATCH_PNG_13 = 'iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAIAAADZF8uwAAAAI0lEQVR42mNIS0v7DwO42AwEVQDZDARVQE0iaCPDqJuIchMAREdt1IcH97EAAAAASUVORK5CYII=';
+var HATCH_CACHE_13 = {};
 
-function hatchBlob13_() {
-  return Utilities.newBlob(Utilities.base64Decode(HATCH_PNG_13), 'image/png', 'struck-through.png');
+/** The striped "struck through" picture, drawn at exactly w x h pixels so it never stretches. */
+function hatchBlob13_(w, h) {
+  w = Math.max(2, Math.min(1200, Math.round(w || 12))); h = Math.max(2, Math.round(h || 12));
+  var key = w + 'x' + h;
+  if (!HATCH_CACHE_13[key]) HATCH_CACHE_13[key] = hatchPng13(w, h).map(function (b) { return b > 127 ? b - 256 : b; });
+  return Utilities.newBlob(HATCH_CACHE_13[key], 'image/png', 'struck-through.png');
+}
+
+/**
+ * PURE. A grey-on-white diagonal-stripe PNG, w x h pixels, as bytes 0-255.
+ * Uncompressed (stored) deflate, so no zip library is needed; the pictures are tiny.
+ */
+function hatchPng13(w, h) {
+  var raw = [];
+  for (var y = 0; y < h; y++) {
+    raw.push(0);   // filter: none
+    for (var x = 0; x < w; x++) raw.push((x + y) % 6 < 2 ? 0x99 : 0xff);
+  }
+  var z = [0x78, 0x01];
+  for (var off = 0; off < raw.length || off === 0; off += 65535) {
+    var len = Math.min(65535, raw.length - off), last = off + len >= raw.length;
+    z.push(last ? 1 : 0, len & 255, len >> 8, ~len & 255, (~len >> 8) & 255);
+    for (var q = off; q < off + len; q++) z.push(raw[q]);
+    if (last) break;
+  }
+  var a = 1, b = 0;
+  raw.forEach(function (v) { a = (a + v) % 65521; b = (b + a) % 65521; });
+  z.push(b >> 8 & 255, b & 255, a >> 8 & 255, a & 255);
+  var out = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  function u32(n) { return [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255]; }
+  function chunk(type, data) {
+    var td = type.split('').map(function (ch) { return ch.charCodeAt(0); }).concat(data);
+    out.push.apply(out, u32(data.length));
+    for (var i = 0; i < td.length; i++) out.push(td[i]);
+    out.push.apply(out, u32(crc32_13_(td)));
+  }
+  chunk('IHDR', u32(w).concat(u32(h), [8, 0, 0, 0, 0]));   // 8-bit greyscale
+  chunk('IDAT', z);
+  chunk('IEND', []);
+  return out;
+}
+
+function crc32_13_(bytes) {
+  var c = -1;
+  for (var i = 0; i < bytes.length; i++) {
+    c ^= bytes[i];
+    for (var k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ -1) >>> 0;
 }
 
 function writeStyledReport13_(body, r) {
@@ -698,7 +749,7 @@ function styledReport13_(body, r) {
       var ok = ft.state === 'ticked';
       var li = body.appendListItem('').setGlyphType(DocumentApp.GlyphType.BULLET);
       li.appendText(ft.name + ': ').setFontSize(10).setForegroundColor('#222222');
-      li.appendText(ft.state === 'none' ? 'no finalize box found' : (ok ? '✓ finalized' : '✗ not finalized'))
+      li.appendText(finalizedText13(ft))
         .setFontSize(10).setBold(true).setForegroundColor(ok ? '#1e6b2e' : '#8a1c1c');
     });
   }
@@ -740,36 +791,42 @@ function barCells13(counts, total, cells) {
   return n;
 }
 
-/** A stacked stage bar: a one-row table of BAR_CELLS_13 shaded cells, appended to `container` (body or cell). */
+/**
+ * A stacked stage bar appended to `container` (body or cell): a one-row table
+ * with one cell per stage that has activities, each as wide as its share.
+ * Struck-through segments hold a striped picture of the same size.
+ */
 function stageBar13_(container, counts, total, width) {
-  var n = barCells13(counts, total, BAR_CELLS_13), colors = [];
-  BAR_ORDER_13.forEach(function (k, i) { for (var j = 0; j < n[i]; j++) colors.push(k); });
-  var row = [];
-  for (var i = 0; i < BAR_CELLS_13; i++) row.push('');
-  var t = container.appendTable([row]);
+  var n = barCells13(counts, total, BAR_UNITS_13);
+  // A stage with any activities keeps at least one step, taken from the widest.
+  BAR_ORDER_13.forEach(function (k, i) {
+    if (total && counts[k] > 0 && !n[i]) { n[i] = 1; var big = n.indexOf(Math.max.apply(null, n)); n[big]--; }
+  });
+  var segs = [];
+  BAR_ORDER_13.forEach(function (k, i) { if (n[i] > 0) segs.push({ k: k, w: width * n[i] / BAR_UNITS_13 }); });
+  if (!segs.length) segs.push({ k: 'untouched', w: width });
+  var t = container.appendTable([segs.map(function () { return ''; })]);
   t.setBorderWidth(0.5).setBorderColor('#999999');
-  var cw = Math.floor(width / BAR_CELLS_13 * 10) / 10, hatch = null;
-  for (var c = 0; c < BAR_CELLS_13; c++) {
+  segs.forEach(function (s, c) {
+    var cw = Math.max(3, Math.floor(s.w * 10) / 10);
     t.setColumnWidth(c, cw);
     var cell = t.getRow(0).getCell(c).setPaddingTop(0).setPaddingBottom(0).setPaddingLeft(0).setPaddingRight(0);
     var p = cell.getChild(0).asParagraph().setSpacingBefore(0).setSpacingAfter(0).setLineSpacing(1);
-    var k = colors[c] || 'untouched';
-    if (k === 'built') {
-      hatch = hatch || hatchBlob13_();
-      var img = p.appendInlineImage(hatch);
-      img.setWidth(Math.max(4, Math.round(cw * 4 / 3) - 1)).setHeight(10);    // points to pixels
+    if (s.k === 'built') {
+      var px = Math.max(3, Math.round(cw * 4 / 3) - 1);   // points to pixels
+      p.appendInlineImage(hatchBlob13_(px, 12)).setWidth(px).setHeight(12);
     } else {
-      cell.setBackgroundColor(STAGE_COLOR_13[k]);
-      p.editAsText().setFontSize(6);
+      cell.setBackgroundColor(STAGE_COLOR_13[s.k]);
+      p.editAsText().setFontSize(7);
     }
-  }
+  });
   return t;
 }
 
 /** A small stage swatch at the end of paragraph p: a coloured square, or the striped picture for struck through. */
 function swatch13_(p, stage, px) {
   if (stage === 'built') {
-    p.appendInlineImage(hatchBlob13_()).setWidth(px).setHeight(px);
+    p.appendInlineImage(hatchBlob13_(px, px)).setWidth(px).setHeight(px);
     return;
   }
   var ch = stage === 'drafted' ? '□' : '■';
@@ -1233,8 +1290,9 @@ function parseNumber13_(s) {
 // ── SETTINGS TABLE: FINALIZED BOXES (read only) ──────────────
 
 /**
- * For each chosen tab: 'ticked', 'unticked', or 'none' (no "settings are
- * finalized" row or no checkbox beside it). READ ONLY: never writes a cell.
+ * For each chosen tab: 'ticked', 'unticked', or 'none' (no finalize box found).
+ * A tab with two boxes (Discussion Template) counts as ticked only when both are;
+ * `boxes` and `boxTicked` say how many. READ ONLY: never writes a cell.
  * "none" tabs are listed but not counted as unfinished (Greg's rule).
  */
 function finalizedReport13_(tableId, gids) {
@@ -1243,24 +1301,19 @@ function finalizedReport13_(tableId, gids) {
   var tabs = [], ticked = 0, counted = 0;
   ss.getSheets().forEach(function (sh) {
     if (!want[String(sh.getSheetId())]) return;
-    var state = finalizedState13_(sh);
-    tabs.push({ name: sh.getName(), state: state, gid: String(sh.getSheetId()) });
+    var boxes = finalizeBoxes12_(sh), on = boxes.filter(function (b) { return b; }).length;
+    var state = !boxes.length ? 'none' : (on === boxes.length ? 'ticked' : 'unticked');
+    tabs.push({ name: sh.getName(), state: state, gid: String(sh.getSheetId()), boxes: boxes.length, boxTicked: on });
     if (state !== 'none') { counted++; if (state === 'ticked') ticked++; }
   });
   return { ticked: ticked, counted: counted, tabs: tabs, url: 'https://docs.google.com/spreadsheets/d/' + ss.getId() + '/edit' };
 }
 
-function finalizedState13_(sheet) {
-  var vals = sheet.getDataRange().getValues();
-  for (var r = 0; r < vals.length; r++) {
-    for (var c = 0; c < vals[r].length; c++) {
-      if (typeof vals[r][c] !== 'string' || !FINALIZE_RE_13.test(vals[r][c])) continue;
-      for (var k = c; k < vals[r].length; k++) if (typeof vals[r][k] === 'boolean') return vals[r][k] ? 'ticked' : 'unticked';
-      if (r + 1 < vals.length) for (var k2 = c; k2 < vals[r + 1].length; k2++) if (typeof vals[r + 1][k2] === 'boolean') return vals[r + 1][k2] ? 'ticked' : 'unticked';
-      return 'none';
-    }
-  }
-  return 'none';
+/** PURE. "✓ finalized" / "✗ not finalized (1 of 2 boxes ticked)" / "no finalize box found". */
+function finalizedText13(t) {
+  if (t.state === 'none') return 'no finalize box found';
+  var extra = t.boxes > 1 && t.state !== 'ticked' ? ' (' + t.boxTicked + ' of ' + t.boxes + ' boxes ticked)' : '';
+  return (t.state === 'ticked' ? '✓ finalized' : '✗ not finalized') + extra;
 }
 
 
@@ -1456,7 +1509,7 @@ function reportLines13_(r) {
   if (r.finalized) {
     add('Settings table tabs', 2);
     add(r.finalized.ticked + ' of ' + r.finalized.counted + ' tabs marked finalized.');
-    r.finalized.tabs.forEach(function (t) { add('• ' + t.name + ': ' + (t.state === 'none' ? 'no finalize box found' : t.state)); });
+    r.finalized.tabs.forEach(function (t) { add('• ' + t.name + ': ' + finalizedText13(t)); });
   }
   if (r.media && r.media.found) {
     add('Media deliverables', 2);

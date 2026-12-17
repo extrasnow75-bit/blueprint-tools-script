@@ -7,7 +7,7 @@
 // links each activity's tool line to its new tab. Filling the tabs in stays
 // manual.
 // ------------------------------------------------------------
-// Last updated on 2026-12-08 at 00:30 MST
+// Last updated on 2026-12-17 at 10:00 MST
 // ------------------------------------------------------------
 //
 // NAMES AND LINKS follow the Canvas Extractor's linked extraction
@@ -63,7 +63,7 @@
 
 // ── CONSTANTS ────────────────────────────────────────────────
 
-var BP_VER_Code12 = '2026-12-08 00:30';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code12 = '2026-12-17 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var MAX_TAB_NAME_12 = 100;          // Google's limit, letters included
 var TAB_NAME_LIMIT_12 = 60;         // the extractor's limit, letters not included
@@ -77,7 +77,9 @@ var KIND_PREFIX_12 = { 'Assignment': 'A', 'Discussion': 'D', 'Classic Quiz': 'CQ
 var KIND_COLOR_12  = { 'Assignment': '#3C78D8', 'Discussion': '#93C47D', 'Classic Quiz': '#E06666', 'New Quiz': '#E06666' };
 var EDGE_WORDS_12  = ['a', 'an', 'and', 'the', 'of', 'for', 'to', 'in', 'on', 'with', 'or'];
 var TEMPLATE_TAB_RE_12 = /template/i;
-var FINALIZE_RE_12 = /settings are finalized/i;
+// "Check when settings are finalized:" (Course Settings) and "Check when settings
+// below are finalized:" (activity tabs). Both wordings are in use.
+var FINALIZE_RE_12 = /settings\s+(?:below\s+)?are\s+finalized/i;
 
 // Which template tab a Canvas tool is copied from: a regex on the template
 // tab's name. DEFAULT: tabs are found by name, since the template names are not
@@ -324,24 +326,34 @@ function stripTopic12_(title) {
 }
 
 /**
- * Is the "Check when settings are finalized:" box ticked on this tab? Finds the
- * row by its text, then looks for a checkbox value (true) in the same row.
- * READ ONLY. Returns false when the row or box is not found.
+ * Every "Check when settings (below) are finalized:" box on this tab, top to
+ * bottom, as true (ticked) / false (unticked). The box is the first filled cell
+ * to the RIGHT of the label in the same row (empty cells, e.g. the hidden part of
+ * a merge, are skipped); a label with anything else there is ignored. Some tabs
+ * have two boxes (the Discussion Template's reply-reminder assignment).
+ * READ ONLY. Shared with the Status Check (Code13.gs).
  */
-function isFinalizedTicked12_(sheet) {
-  if (!sheet) return false;
-  var range = sheet.getDataRange(), vals = range.getValues();
+function finalizeBoxes12_(sheet) {
+  var out = [];
+  if (!sheet) return out;
+  var vals = sheet.getDataRange().getValues();
   for (var r = 0; r < vals.length; r++) {
     for (var c = 0; c < vals[r].length; c++) {
-      if (typeof vals[r][c] === 'string' && FINALIZE_RE_12.test(vals[r][c])) {
-        // The box may sit in the same cell's row to the right, or on the next row.
-        for (var k = c; k < vals[r].length; k++) if (vals[r][k] === true) return true;
-        if (r + 1 < vals.length) for (var k2 = 0; k2 < vals[r + 1].length; k2++) if (vals[r + 1][k2] === true && k2 >= c) return true;
-        return false;
+      if (typeof vals[r][c] !== 'string' || !FINALIZE_RE_12.test(vals[r][c])) continue;
+      for (var k = c + 1; k < vals[r].length; k++) {
+        if (vals[r][k] === '' || vals[r][k] === null) continue;
+        if (typeof vals[r][k] === 'boolean') out.push(vals[r][k]);
+        break;
       }
+      break;   // one label per row
     }
   }
-  return false;
+  return out;
+}
+
+/** Is any finalize box on this tab ticked? READ ONLY. */
+function isFinalizedTicked12_(sheet) {
+  return finalizeBoxes12_(sheet).indexOf(true) !== -1;
 }
 
 
