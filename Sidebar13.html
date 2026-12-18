@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-17 at 10:00 MST
+<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-18 at 15:00 MST
 
      UI for "Development Status Check" (Code13.gs). Setup screen built to
      docs/dev-handoff/mockups/Main.png; results to StatusResultsB.png, in the
@@ -485,7 +485,7 @@ function render(r) {
     '<p class="lbl2">2. Where to save it (tick one or both)</p>' +
     '<label class="chk"><input type="checkbox" id="dTab"> <span>A tab in this blueprint</span></label>' +
     '<label class="chk"><input type="checkbox" id="dDoc"> <span>A Google Doc in the blueprint’s folder</span></label>' +
-    '<label class="chk"><input type="checkbox" id="rep" checked> <span><b>Replace my last report</b> of the same kind instead of adding a new one. You’ll be asked to confirm.</span></label>' +
+    '<label class="chk"><input type="checkbox" id="rep"> <span><b>Replace my last report</b> of the same kind instead of adding a new one. You’ll be asked to confirm, and warned if it was edited by hand.</span></label>' +
     '<p class="m sh">Each format and place is a separate item, so two formats in two places makes four.</p>' +
     '<button class="btn2" type="button" id="saveGo">Create report</button>' +
     '<div id="repBox" class="note" hidden></div>' +
@@ -520,11 +520,17 @@ function render(r) {
       $('saveGo').disabled = false; $('saveMsg').textContent = '';
       var hits = found.filter(function (x) { return x.name; });
       if (!hits.length) { $('saveMsg').textContent = 'No earlier report of this kind was found, so new ones will be created.'; runJobs(jobs, true); return; }
-      var box = $('repBox');
-      box.innerHTML = '<b>Replace these?</b> Their contents will be rewritten with the new report. Anything you added by hand in them will be lost (a Google Doc keeps its version history).<ul>' +
-        hits.map(function (x) { return '<li>' + (x.dest === 'tab' ? 'Tab' : 'Google Doc') + ': ' + esc(x.name) + '</li>'; }).join('') + '</ul>' +
+      var box = $('repBox'), edited = hits.filter(function (x) { return x.edited === true; });
+      var intro = edited.length
+        ? '<p class="bad" role="alert" style="margin:0 0 6px"><b>' + (edited.length === 1 ? 'This report was' : 'Some of these reports were') + ' changed by hand since ' + (edited.length === 1 ? 'it was' : 'they were') + ' made.</b> Replacing ' + (edited.length === 1 ? 'it' : 'them') + ' deletes those changes.</p>' +
+          '<b>Replace these?</b> Adding new reports keeps the edited ones as they are.'
+        : '<b>Replace these?</b> Their contents will be rewritten with the new report. Anything added by hand in them will be lost (a separate Google Doc keeps its version history; a tab in the blueprint can’t be restored on its own).';
+      var replaceBtn = '<button class="' + (edited.length ? 'btn2' : 'btn') + '" type="button" id="repGo"' + (edited.length ? ' style="margin-top:8px"' : '') + '>' + (edited.length ? 'Replace anyway' : 'Replace and save') + '</button>';
+      var newBtn = '<button class="' + (edited.length ? 'btn' : 'btn2') + '" type="button" id="repNew"' + (edited.length ? '' : ' style="margin-top:8px"') + '>Add new ones instead</button>';
+      box.innerHTML = intro + '<ul>' +
+        hits.map(function (x) { return '<li>' + (x.dest === 'tab' ? 'Tab' : 'Google Doc') + ': ' + esc(x.name) + (x.edited === true ? ' <b class="bad">(edited by hand)</b>' : '') + '</li>'; }).join('') + '</ul>' +
         (hits.length < found.length ? '<p class="m">The other ' + (found.length - hits.length) + (found.length - hits.length === 1 ? ' item has' : ' items have') + ' no earlier report, so ' + (found.length - hits.length === 1 ? 'a new one' : 'new ones') + ' will be created.</p>' : '') +
-        '<button class="btn" type="button" id="repGo">Replace and save</button><button class="btn2" type="button" id="repNew" style="margin-top:8px">Add new ones instead</button><button class="linkbtn" type="button" id="repNo">Cancel</button>';
+        (edited.length ? newBtn + replaceBtn : replaceBtn + newBtn) + '<button class="linkbtn" type="button" id="repNo">Cancel</button>';
       box.hidden = false;
       $('repGo').addEventListener('click', function () { runJobs(jobs, true); });
       $('repNew').addEventListener('click', function () { runJobs(jobs, false); });

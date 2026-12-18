@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-18 at 11:00 MST
+// Last updated on 2026-12-18 at 15:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-18 11:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-18 15:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -377,6 +377,7 @@ function saveStatusReport13(report, dest, format, replace, tabId, title0) {
         var body = pt.tab.asDocumentTab().getBody();
         body.clear();
         writeLines13_(body, lines);
+        rememberFp13_('tab:' + pt.tab.getId(), body);
         var renamed = renameTab13_(doc, pt.tab.getId(), title);
         return { url: doc.getUrl() + '?tab=' + encodeURIComponent(pt.tab.getId()), label: 'Replaced the contents of tab “' + (renamed ? title : pt.name) + '”' };
       }
@@ -386,6 +387,7 @@ function saveStatusReport13(report, dest, format, replace, tabId, title0) {
         var nd = DocumentApp.openById(pd.file.getId());
         nd.getBody().clear();
         writeLines13_(nd.getBody(), lines);
+        rememberFp13_('doc:' + nd.getId(), nd.getBody());
         nd.setName((report.blueprint || doc.getName()) + ' - ' + title);
         nd.saveAndClose();
         return { url: pd.file.getUrl(), label: 'Replaced the contents of Google Doc “' + (report.blueprint || doc.getName()) + ' - ' + title + '” (its version history keeps the old one)' };
@@ -401,7 +403,14 @@ function previewStatusReplace13(dests, formats) {
   (dests || []).forEach(function (d) {
     (formats || []).forEach(function (f) {
       var kind = reportKind13_(f), found = d === 'tab' ? findPriorTab13_(doc, kind) : findPriorDoc13_(doc, kind);
-      out.push({ dest: d, format: f, name: found ? found.name : null });
+      var edited = null;
+      if (found) {
+        try {
+          edited = d === 'tab' ? editedSince13_('tab:' + found.tab.getId(), found.tab.asDocumentTab().getBody())
+                               : editedSince13_('doc:' + found.file.getId(), DocumentApp.openById(found.file.getId()).getBody());
+        } catch (e) { edited = null; }
+      }
+      out.push({ dest: d, format: f, name: found ? found.name : null, edited: edited });
     });
   });
   return out;
@@ -455,7 +464,42 @@ function writeIntoNewTab13_(tabId, title, lines) {
   var body = tab.asDocumentTab().getBody();
   body.clear();
   writeLines13_(body, lines);
+  rememberFp13_('tab:' + tabId, body);
   return { url: doc.getUrl() + '?tab=' + encodeURIComponent(tabId), label: 'New tab “' + title + '” in this blueprint' };
+}
+
+// ── HAND-EDIT CHECK (Greg, 2026-12-18) ──
+// When a report is saved, a fingerprint of its text is kept in the blueprint's
+// document properties. Before "Replace my last report" overwrites it, the text is
+// fingerprinted again: if it differs, someone edited the report by hand and the
+// sidebar says so. Pictures and colours are not part of the fingerprint, only text.
+
+var FP_PROP_13 = 'BP_STATUS_FP_13';
+
+/** MD5 of the body's text, spaces collapsed (so harmless whitespace changes don't count). */
+function fingerprint13_(body) {
+  var t = String(body.getText() || '').replace(/\s+/g, ' ').trim();
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, t, Utilities.Charset.UTF_8));
+}
+
+/** Notes the fingerprint of a report just written. key = 'tab:<id>' or 'doc:<id>'. Never fails a save. */
+function rememberFp13_(key, body) {
+  try {
+    var props = PropertiesService.getDocumentProperties();
+    var map = JSON.parse(props.getProperty(FP_PROP_13) || '{}');
+    map[key] = { fp: fingerprint13_(body), at: Date.now() };
+    var keys = Object.keys(map).sort(function (a, b) { return map[b].at - map[a].at; });
+    keys.slice(40).forEach(function (k) { delete map[k]; });     // keep the 40 most recent
+    props.setProperty(FP_PROP_13, JSON.stringify(map));
+  } catch (e) { /* the check is a safeguard; a save must not fail because of it */ }
+}
+
+/** true = edited since it was saved, false = unchanged, null = unknown (made before this check existed). */
+function editedSince13_(key, body) {
+  var map = {};
+  try { map = JSON.parse(PropertiesService.getDocumentProperties().getProperty(FP_PROP_13) || '{}'); } catch (e) { return null; }
+  if (!map[key]) return null;
+  return map[key].fp !== fingerprint13_(body);
 }
 
 /** Renames a tab through the Docs API (DocumentApp can't). Returns true when it worked. */
@@ -493,6 +537,7 @@ function saveLines13_(lines, title, dest, blueprintName, tabId, blueprintId) {
     var bp = (blueprintName && blueprintId) ? null : DocumentApp.getActiveDocument();
     var nd = DocumentApp.create((blueprintName || bp.getName()) + ' - ' + title);
     writeLines13_(nd.getBody(), lines);
+    rememberFp13_('doc:' + nd.getId(), nd.getBody());
     nd.saveAndClose();
     try {
       var parents = DriveApp.getFileById(blueprintId || bp.getId()).getParents();
@@ -586,6 +631,24 @@ function hatchPng13(w, h, outline) {
       raw.push(edge ? 0x77 : ((x + y) % 6 < 2 ? 0x99 : 0xff));
     }
   }
+  return pngEncode13_(w, h, 0, raw);   // 8-bit greyscale
+}
+
+/** PURE. A w x h PNG filled with one colour ('#rrggbb') and a 1-pixel grey frame: the stage squares. */
+function solidPng13(w, h, hex) {
+  var c = [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)], raw = [];
+  for (var y = 0; y < h; y++) {
+    raw.push(0);
+    for (var x = 0; x < w; x++) {
+      var edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      if (edge) raw.push(0x77, 0x77, 0x77); else raw.push(c[0], c[1], c[2]);
+    }
+  }
+  return pngEncode13_(w, h, 2, raw);   // 8-bit RGB
+}
+
+/** PURE. Wraps filtered scanlines in a PNG (stored deflate, no compression). colorType 0 = grey, 2 = RGB. */
+function pngEncode13_(w, h, colorType, raw) {
   var z = [0x78, 0x01];
   for (var off = 0; off < raw.length || off === 0; off += 65535) {
     var len = Math.min(65535, raw.length - off), last = off + len >= raw.length;
@@ -604,10 +667,18 @@ function hatchPng13(w, h, outline) {
     for (var i = 0; i < td.length; i++) out.push(td[i]);
     out.push.apply(out, u32(crc32_13_(td)));
   }
-  chunk('IHDR', u32(w).concat(u32(h), [8, 0, 0, 0, 0]));   // 8-bit greyscale
+  chunk('IHDR', u32(w).concat(u32(h), [8, colorType, 0, 0, 0]));
   chunk('IDAT', z);
   chunk('IEND', []);
   return out;
+}
+
+/** A stage square as a picture (solid colour or stripes, with a grey frame), px x px. */
+function swatchBlob13_(stage, px) {
+  if (stage === 'built') return hatchBlob13_(px, px, true);
+  var hex = STAGE_COLOR_13[stage] || '#cccccc', key = 's' + px + hex;
+  if (!HATCH_CACHE_13[key]) HATCH_CACHE_13[key] = solidPng13(px, px, hex).map(function (b) { return b > 127 ? b - 256 : b; });
+  return Utilities.newBlob(HATCH_CACHE_13[key], 'image/png', stage + '.png');
 }
 
 function crc32_13_(bytes) {
@@ -630,153 +701,348 @@ function writeStyledReport13_(body, r) {
   }
 }
 
+// Short stage names for the activity rows (the full ones wrap in a narrow column).
+var STAGE_SHORT_13 = { untouched: 'Untouched template', drafted: 'Drafted, not highlighted', green: 'Ready for QA (green)',
+  purple: 'Approved by QA (purple)', revised: 'Revised (yellow)', built: 'Done by Dev (struck through)' };
+var RED_13 = '#8a1c1c', GREEN_13 = '#1e6b2e', AMBER_13 = '#7a5a00', GREY_13 = '#666666';
+
+/** "Module 3: The Mining Frontier" → "Module 3". */
+function modShort13_(m) { return String(m.label).split(':')[0].trim(); }
+
+/** "A", "A and B", "A, B and C". Module names share one word: "Modules 1 and 2". */
+function joinAnd13_(list) {
+  if (list.length > 1 && list.every(function (x) { return /^Module \S+$/.test(x); })) {
+    return 'Modules ' + joinAnd13_(list.map(function (x) { return x.slice(7); }));
+  }
+  return list.length < 2 ? (list[0] || '') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+}
+
+/** First n items, then "and N more". */
+function listSome13_(list, n) {
+  return list.length <= n ? joinAnd13_(list) : list.slice(0, n).join(', ') + ' and ' + (list.length - n) + ' more';
+}
+
+/** "8 hrs 15 min ✓" / "10 hrs 45 min ▲ 1 hr over" / "7 hrs ▼ 30 min under", with its colour. */
+function timeText13_(m) {
+  var st = m.time.status || {};
+  if (st.type === 'over') return { text: m.time.total + ' ▲ ' + st.diff + ' over', color: RED_13 };
+  if (st.type === 'under') return { text: m.time.total + ' ▼ ' + st.diff + ' under', color: AMBER_13 };
+  return { text: m.time.total + ' ✓', color: GREEN_13 };
+}
+
+/**
+ * PURE. The summary at the top of the full report (Greg, 2026-12-18): a one-line
+ * verdict, key numbers, what needs attention (red = a problem, amber = worth a
+ * look) and what is on track. Only checks that were run are mentioned. Each
+ * attention item names the report section with the details.
+ */
+function summary13(r) {
+  var ck = r.checks || {}, T = r.totals || {}, tot = T.activities || 0, sm = T.summary || {};
+  var mods = (r.modules || []).filter(function (m) { return !m.extra; });
+  var att = [], ok = [], kpis = [], verdict = [];
+  function red(icon, text, where) { att.push({ level: 'red', icon: icon, text: text, where: where }); }
+  function amber(icon, text, where) { att.push({ level: 'amber', icon: icon, text: text, where: where }); }
+
+  // Media first: it is the one thing someone has to go and do today.
+  if (r.media && r.media.found && r.media.flagged.length) {
+    var nf = r.media.flagged.length;
+    red('!', nf + ' completed media ' + (nf === 1 ? 'item is' : 'items are') + ' not on the Dev tab', 'Media deliverables');
+  }
+  var done = [], notStarted = [], empty = [];
+  if (ck.stage) {
+    mods.forEach(function (m) {
+      var n = m.activities.length;
+      if (!n) return;
+      if (m.ready === n) done.push(modShort13_(m));
+      else if (m.counts.untouched === n) notStarted.push(modShort13_(m));
+      else if (m.ready === 0) empty.push(modShort13_(m));
+    });
+    notStarted.forEach(function (s) { red('!', s + ' has not been started (nothing handed off)', 'Modules at a glance'); });
+    if (empty.length) amber('!', joinAnd13_(empty) + (empty.length === 1 ? ' has' : ' have') + ' nothing handed off yet', 'Modules at a glance');
+    verdict.push({ text: sm.handedOff + ' of ' + tot + ' activities (' + pctOf13_(sm.handedOff, tot) + '%) are handed off to the Dev team.', bold: true });
+    if (done.length) verdict.push({ text: joinAnd13_(done) + (done.length === 1 ? ' is' : ' are') + ' done.' });
+    if (notStarted.length) verdict.push({ text: joinAnd13_(notStarted) + (notStarted.length === 1 ? ' has' : ' have') + ' not been started.' });
+    kpis.push({ big: pctOf13_(sm.handedOff, tot) + '%', of: '', label: 'handed off to the Dev team', note: sm.handedOff + ' of ' + tot + ' activities', color: GREY_13 });
+  }
+  if (r.time) {
+    var timed = mods.filter(function (m) { return m.time; });
+    var over = timed.filter(function (m) { return m.time.status.type === 'over'; });
+    var under = timed.filter(function (m) { return m.time.status.type === 'under'; });
+    over.forEach(function (m) { red('▲', modShort13_(m) + ' is over the time target by ' + m.time.status.diff, 'Modules at a glance'); });
+    under.forEach(function (m) { amber('▼', modShort13_(m) + ' is under the time target by ' + m.time.status.diff, 'Modules at a glance'); });
+    var inT = timed.length - over.length - under.length, bits = [];
+    if (over.length) bits.push(over.length + ' over'); if (under.length) bits.push(under.length + ' under');
+    kpis.push({ big: String(inT), of: ' of ' + timed.length, label: 'modules within the time target', note: bits.length ? bits.join(', ') : 'all within', color: bits.length ? RED_13 : GREEN_13 });
+    var miss = (r.time.missing || []).length;
+    if (miss) amber('?', miss + (miss === 1 ? ' activity has' : ' activities have') + ' no time entered', 'Notes');
+  }
+  if (ck.links) {
+    var missing = [];
+    (r.modules || []).forEach(function (m) { m.activities.forEach(function (a) { if (a.link === 'missing') missing.push(a.title); }); });
+    if (missing.length) red('!', missing.length + (missing.length === 1 ? ' activity has' : ' activities have') + ' no settings table link: ' + listSome13_(missing, 3), 'Module details');
+    else if (T.linksExpected) ok.push('Every activity that needs one has a settings table link');
+    kpis.push({ big: String(T.linksPresent), of: ' of ' + T.linksExpected, label: 'settings table links', note: missing.length ? missing.length + ' missing' : 'all linked', color: missing.length ? RED_13 : GREEN_13 });
+  }
+  if (r.finalized) {
+    var notFin = r.finalized.tabs.filter(function (t) { return t.state === 'unticked'; });
+    if (notFin.length) red('!', notFin.length + ' settings ' + (notFin.length === 1 ? 'tab is' : 'tabs are') + ' not finalized', 'Settings table tabs');
+    else if (r.finalized.counted) ok.push('Every settings table tab is marked finalized');
+    kpis.push({ big: String(r.finalized.ticked), of: ' of ' + r.finalized.counted, label: 'settings tabs finalized', note: notFin.length ? notFin.length + ' not yet' : 'all finalized', color: notFin.length ? RED_13 : GREEN_13 });
+  }
+  if (r.home) {
+    [['Home page', r.home], ['Syllabus', r.syllabus]].forEach(function (x) {
+      if (!x[1] || !x[1].found) amber('?', 'The ' + x[0].toLowerCase() + ' section was not found', 'Home and syllabus');
+      else if (x[1].untouched) amber('!', 'The ' + x[0].toLowerCase() + ' is still the untouched template', 'Home and syllabus');
+      else if (STAGE_READY_13[x[1].stage]) ok.push(x[0] + ': ' + STAGE_SHORT_13[x[1].stage]);
+    });
+    [['Instructor Guide', r.resources.guide], ['Course Suggestions Document', r.resources.suggestions]].forEach(function (x) {
+      if (x[1] === 'linked') ok.push('The ' + x[0] + ' is linked');
+      else amber('?', 'The ' + x[0] + ' is ' + (x[1] === 'not found' ? 'not found on the Dev tab' : 'not linked'), 'Home and syllabus');
+    });
+  }
+  if (r.media && r.media.found) {
+    if (r.media.reverse.length) amber('?', r.media.reverse.length + ' media ' + (r.media.reverse.length === 1 ? 'item is' : 'items are') + ' ticked “Link Added” but have no Final Link', 'Media deliverables');
+    if (!r.media.flagged.length) ok.push('No completed media is waiting to be added to the Dev tab');
+  }
+  if (ck.stage && done.length) {
+    var doneOk = mods.filter(function (m) { return m.activities.length && m.ready === m.activities.length && (!m.time || m.time.status.type === 'ok'); }).map(modShort13_);
+    if (doneOk.length) ok.unshift(joinAnd13_(doneOk) + (doneOk.length === 1 ? ' is' : ' are') + ' fully handed off' + (r.time ? ' and within the time target' : ''));
+  }
+  // Red first, then amber, each in the order found.
+  att = att.filter(function (a) { return a.level === 'red'; }).concat(att.filter(function (a) { return a.level === 'amber'; }));
+  var nRed = att.filter(function (a) { return a.level === 'red'; }).length;
+  verdict.push(att.length ? { text: att.length + (att.length === 1 ? ' thing needs' : ' things need') + ' attention.', color: nRed ? RED_13 : AMBER_13, bold: true }
+                          : { text: 'Nothing needs attention.', color: GREEN_13, bold: true });
+  return { verdict: verdict, kpis: kpis, attention: att, ontrack: ok };
+}
+
 function styledReport13_(body, r) {
   var W = body.getPageWidth() - body.getMarginLeft() - body.getMarginRight();   // points
   if (!(W > 100)) W = 468;
-  var H = DocumentApp.ParagraphHeading;
+  var H = DocumentApp.ParagraphHeading, S = summary13(r), ck = r.checks || {};
+  var T = r.totals, tot = T.activities;
 
-  var t = body.appendParagraph('Development Status Check').setHeading(H.HEADING1);
-  t.editAsText().setForegroundColor(BLUE_13);
-  sty13_(body.appendParagraph(r.blueprint + ' · checked ' + r.when + ' · ' + r.totals.activities + ' activities · ' + countText13_(r)), 10, '#666666');
+  var t = body.appendParagraph('DEVELOPMENT STATUS CHECK').setHeading(H.HEADING1);
+  t.editAsText().setFontSize(20).setForegroundColor(BLUE_13).setBold(false);
+  sty13_(body.appendParagraph(r.blueprint + '  ·  checked ' + r.when + '  ·  ' + countText13_(r) + '  ·  ' + tot + ' activities'), 10, GREY_13);
+  spacer13_(body);
 
-  if (r.media && r.media.found && r.media.flagged.length) {
-    var n = r.media.flagged.length;
-    alertBox13_(body, W, n + ' completed media ' + (n === 1 ? 'item is' : 'items are') + ' not yet added to the Dev tab (see Media deliverables, below).');
+  // ── SUMMARY box ──
+  var box = body.appendTable([['']]);
+  box.setBorderWidth(2.25).setBorderColor(BLUE_13);
+  var bc = pad13_(box.getRow(0).getCell(0), 10, 12), IW = W - 24;
+  label13_(bc.getChild(0).asParagraph(), 'SUMMARY');
+  var vp = bc.appendParagraph('');
+  S.verdict.forEach(function (v, i) {
+    var tx = vp.appendText((i ? ' ' : '') + v.text);
+    tx.setFontSize(12).setBold(!!v.bold).setForegroundColor(v.color || (v.bold ? BLUE_13 : '#222222'));
+  });
+  vp.setSpacingAfter(6);
+  if (S.kpis.length) {
+    var kt = bc.appendTable([S.kpis.map(function () { return ''; })]);
+    kt.setBorderWidth(1).setBorderColor('#c9d3e6');
+    S.kpis.forEach(function (k, i) {
+      kt.setColumnWidth(i, Math.floor(IW / S.kpis.length));
+      var c = pad13_(kt.getRow(0).getCell(i), 6, 8).setBackgroundColor('#f6f8fc');
+      var p = c.getChild(0).asParagraph();
+      p.appendText(k.big).setFontSize(20).setBold(true).setForegroundColor(BLUE_13);
+      if (k.of) p.appendText(k.of).setFontSize(11).setBold(false).setForegroundColor('#555555');
+      sty13_(c.appendParagraph(k.label), 9, '#444444');
+      var np = c.appendParagraph(k.note); np.setHeading(H.NORMAL); np.editAsText().setFontSize(9).setBold(true).setForegroundColor(k.color);
+    });
+  }
+  if (ck.stage) {
+    bc.appendParagraph('').setSpacingAfter(0).editAsText().setFontSize(4);
+    stageBar13_(bc, T.stages, tot, IW);
+    colorKey13_(bc.appendParagraph(''));
+  }
+  attentionList13_(bc, 'NEEDS ATTENTION', S.attention.map(function (a) {
+    return { icon: a.icon, text: a.text, where: a.where, fg: a.level === 'red' ? RED_13 : AMBER_13,
+      bg: a.level === 'red' ? '#fdf1f1' : '#fff8dc', border: a.level === 'red' ? '#e3b3b3' : '#e8d38a' };
+  }));
+  attentionList13_(bc, 'ON TRACK', S.ontrack.map(function (s) {
+    return { icon: '✓', text: s, fg: GREEN_13, bg: '#eef8f0', border: '#b7dcc0' };
+  }));
+
+  // ── MODULES AT A GLANCE ──
+  if (ck.stage || r.time) {
+    section13_(body, 'MODULES AT A GLANCE');
+    var head = ['MODULE']; if (ck.stage) head.push('HANDED OFF', 'STAGES'); if (r.time) head.push('TIME');
+    var rows = [head];
+    r.modules.forEach(function () { rows.push(head.map(function () { return ''; })); });
+    var gt = body.appendTable(rows);
+    gt.setBorderWidth(1).setBorderColor('#bbbbbb');
+    var barCol = ck.stage ? 2 : -1, barW = 104;
+    head.forEach(function (h, i) {
+      var c = pad13_(gt.getRow(0).getCell(i), 4, 6).setBackgroundColor('#eef3fb');
+      c.getChild(0).asParagraph().setText(h).editAsText().setFontSize(8.5).setBold(true).setForegroundColor('#333333');
+    });
+    if (barCol >= 0) gt.setColumnWidth(barCol, barW + 12);
+    r.modules.forEach(function (m, ri) {
+      var row = gt.getRow(ri + 1), ci = 0, n = m.activities.length;
+      var mp = pad13_(row.getCell(ci++), 4, 6).getChild(0).asParagraph();
+      mp.setText(m.label).editAsText().setFontSize(10).setBold(false).setForegroundColor('#222222');
+      if (ck.stage) {
+        var hp = pad13_(row.getCell(ci++), 4, 6).getChild(0).asParagraph();
+        var col = n && m.ready === n ? GREEN_13 : (m.ready === 0 ? RED_13 : '#222222');
+        hp.appendText(m.ready + ' of ' + n).setFontSize(10).setBold(true).setForegroundColor(col);
+        hp.appendText(' · ' + pctOf13_(m.ready, n) + '%').setFontSize(9).setBold(false).setForegroundColor(GREY_13);
+        var bcell = pad13_(row.getCell(ci++), 4, 6);
+        stageBar13_(bcell, m.counts, n, barW);
+      }
+      if (r.time) {
+        var tp = pad13_(row.getCell(ci++), 4, 6).getChild(0).asParagraph();
+        if (m.time) { var tt = timeText13_(m); tp.appendText(tt.text).setFontSize(10).setBold(true).setForegroundColor(tt.color); }
+        else tp.appendText('not counted').setFontSize(9).setBold(false).setForegroundColor(GREY_13);
+      }
+    });
+    if (r.time) sty13_(body.appendParagraph('Time target per module: ' + r.time.min + ' – ' + r.time.max + '.'), 9, GREY_13);
   }
 
-  if (r.checks.stage) {
-    var T = r.totals, sm = T.summary || {}, tot = T.activities;
-    // Headline box: one cell, thick blue border.
-    var box = body.appendTable([['']]);
-    box.setBorderWidth(2.25).setBorderColor(BLUE_13);
-    var bc = pad13_(box.getRow(0).getCell(0), 10, 12);
-    var hp = bc.getChild(0).asParagraph();
-    var big = sm.handedOff + ' of ' + tot;
-    hp.setText(big + ' activities have been handed off to the Dev team (' + pctOf13_(sm.handedOff, tot) + '%)');
-    hp.editAsText().setFontSize(11).setForegroundColor('#222222')
-      .setFontSize(0, big.length - 1, 22).setBold(0, big.length - 1, true).setForegroundColor(0, big.length - 1, BLUE_13);
-    stageBar13_(bc, T.stages, tot, W - 24);
-    colorKey13_(bc.appendParagraph(''));
-    sty13_(bc.appendParagraph('Handed off = green, purple, yellow or struck through. Struck through means the Dev team has completed it. ' +
-      'Red builder instructions and cyan or blue notes are ignored.'), 9, '#666666');
-    spacer13_(body);
-
-    // Stage tiles: 3 rows x 2 columns.
+  // ── COURSE PROGRESS BY STAGE ──
+  if (ck.stage) {
+    section13_(body, 'COURSE PROGRESS BY STAGE');
     var keys = ['untouched', 'drafted', 'green', 'purple', 'revised', 'built'];
     var tiles = body.appendTable([['', ''], ['', ''], ['', '']]);
-    tiles.setBorderWidth(1).setBorderColor('#bbbbbb');
+    tiles.setBorderWidth(0.5).setBorderColor('#dddddd');
     keys.forEach(function (k, i) {
-      var cell = pad13_(tiles.getRow(Math.floor(i / 2)).getCell(i % 2), 6, 10);
-      var p = cell.getChild(0).asParagraph();
-      swatch13_(p, k, 14);
-      var num = ' ' + T.stages[k] + ' ';
-      var tx = p.appendText(num);
-      tx.setFontSize(18).setBold(true).setForegroundColor('#222222');
-      var lab = p.appendText(STAGE_LABEL_13[k] + ' · ' + pctOf13_(T.stages[k], tot) + '%');
-      lab.setFontSize(9).setBold(false).setForegroundColor('#555555');
-    });
-    spacer13_(body);
-
-    [['Not started (untouched + drafted, not highlighted)', sm.notStarted],
-     ['Approved by faculty and designer, not yet reviewed (green or yellow)', sm.approved],
-     ['Completed by the Dev team (struck through)', sm.devDone]].forEach(function (x) {
-      sty13_(body.appendParagraph(x[0] + ': ' + x[1] + ' (' + pctOf13_(x[1], tot) + '%)'), 10, '#333333');
+      var p = pad13_(tiles.getRow(Math.floor(i / 2)).getCell(i % 2), 4, 8).getChild(0).asParagraph();
+      swatch13_(p, k, 11);
+      p.appendText('  ' + T.stages[k] + '  ').setFontSize(12).setBold(true).setForegroundColor('#222222');
+      p.appendText(STAGE_SHORT_13[k] + ' · ' + pctOf13_(T.stages[k], tot) + '%').setFontSize(9).setBold(false).setForegroundColor('#555555');
     });
     Object.keys(T.mostly || {}).forEach(function (k) {
-      sty13_(body.appendParagraph('Mostly ' + k + ' (counted as drafted, waiting on a few pieces): ' + T.mostly[k]), 10, '#333333');
+      sty13_(body.appendParagraph('Mostly ' + k + ' (counted as drafted, waiting on a few pieces): ' + T.mostly[k]), 9, '#555555');
     });
   }
-  if (r.checks.links) sty13_(body.appendParagraph('Settings table links: ' + r.totals.linksPresent + ' of ' + r.totals.linksExpected +
-    ' (' + pctOf13_(r.totals.linksPresent, r.totals.linksExpected) + '%)'), 10, '#333333');
 
-  if (r.home) {
-    section13_(body, 'Home and Syllabus');
-    sty13_(body.appendParagraph('Home: ' + regionText13_(r.home, false)), 10, '#333333');
-    sty13_(body.appendParagraph('Syllabus: ' + regionText13_(r.syllabus, true)), 10, '#333333');
-    sty13_(body.appendParagraph('Instructor Guide: ' + r.resources.guide + ' · Course Suggestions Document: ' + r.resources.suggestions), 10, '#333333');
-  }
-
+  // ── BY ACTIVITY THEME ──
   if (r.themes) {
-    section13_(body, 'By activity theme');
+    section13_(body, 'BY ACTIVITY THEME');
     themeGroups13_(r).forEach(function (g) {
-      var p = body.appendParagraph(g.name + ': ' + g.pct + '% complete · ' + g.ready + ' of ' + g.count + ' handed off');
-      sty13_(p, 10, '#222222'); p.editAsText().setBold(0, g.name.length, true);
-      if (r.checks.stage) stageBar13_(body, countStages13_(g.acts), g.acts.length, W);
-      sty13_(body.appendParagraph(g.acts.map(function (x) { return x.moduleShort + ' ' + x.pct + '%'; }).join(' · ')), 9, '#666666');
+      var p = body.appendParagraph('');
+      p.setHeading(H.NORMAL).setSpacingBefore(6);
+      p.appendText(g.name).setFontSize(10.5).setBold(true).setForegroundColor('#222222');
+      p.appendText('  ·  ' + g.ready + ' of ' + g.count + ' handed off  ·  ' + g.pct + '% complete').setFontSize(10).setBold(false).setForegroundColor('#444444');
+      if (ck.stage) stageBar13_(body, countStages13_(g.acts), g.acts.length, W);
+      sty13_(body.appendParagraph(g.acts.map(function (x) {
+        return x.moduleShort + ' ' + (STAGE_READY_13[x.stage] ? '✓' : x.pct + '%');
+      }).join('  ·  ')), 9, GREY_13);
     });
   }
 
-  section13_(body, 'Module by module');
-  if (r.time) sty13_(body.appendParagraph('Time target per module: ' + r.time.min + ' – ' + r.time.max + ' hrs'), 10, '#555555');
+  // ── MODULE DETAILS ──
+  section13_(body, 'MODULE DETAILS');
   r.modules.forEach(function (m) {
-    var rows = [['']];
-    if (m.time) rows.push(['']);
-    if (r.checks.stage) rows.push(['']);
-    var card = body.appendTable(rows);
-    card.setBorderWidth(1).setBorderColor('#a9b8d6');
-    var head = pad13_(card.getRow(0).getCell(0), 6, 12).setBackgroundColor('#eef3fb');
-    var hp2 = head.getChild(0).asParagraph().setText(m.label);
-    hp2.editAsText().setFontSize(12).setBold(true).setForegroundColor('#222222');
-    var ri = 1;
-    if (m.time) {
-      var tc = pad13_(card.getRow(ri++).getCell(0), 6, 12);
-      label13_(tc.getChild(0).asParagraph(), 'TIME ESTIMATE');
-      var tp = tc.appendParagraph('');
-      tp.appendText(m.time.total + '  ').setFontSize(16).setBold(true).setForegroundColor('#222222').setBackgroundColor(null);
-      var st = m.time.status || {}, pill = { ok: ['#e6f4ea', '#1e6b2e', '✓ Within target range'],
-        under: ['#fff4ce', '#5c4400', '▼ Under target by ' + st.diff], over: ['#fde7e7', '#8a1c1c', '▲ Over target by ' + st.diff] }[st.type];
-      if (pill) tp.appendText(' ' + pill[2] + ' ').setFontSize(9).setBold(true).setForegroundColor(pill[1]).setBackgroundColor(pill[0]);
-      if (r.time) sty13_(tc.appendParagraph('Target is ' + r.time.min + ' – ' + r.time.max + ' hrs'), 9, '#666666');
-    }
-    if (r.checks.stage) {
-      var sc = pad13_(card.getRow(ri).getCell(0), 6, 12);
-      label13_(sc.getChild(0).asParagraph(), 'HANDED OFF TO THE DEV TEAM');
-      var sp = sc.appendParagraph('');
-      sp.appendText(m.ready + ' of ' + m.activities.length).setFontSize(16).setBold(true).setForegroundColor('#222222');
-      sp.appendText('  · ' + m.pct + '% complete').setFontSize(9).setBold(false).setForegroundColor('#666666');
-      stageBar13_(sc, m.counts, m.activities.length, W - 24);
-    }
-    m.activities.forEach(function (a) {
-      var li = body.appendListItem('').setGlyphType(DocumentApp.GlyphType.BULLET);
-      if (a.stage) { swatch13_(li, a.stage, 9); li.appendText(' '); }
-      li.appendText(a.title).setFontSize(10).setBold(false).setForegroundColor('#222222').setBackgroundColor(null);
-      li.appendText((a.tool ? ' (' + a.tool + ')' : '') + (a.stage ? ' · ' + stageText13_(a) + ' · ' + a.pct + '%' : ''))
-        .setFontSize(9).setForegroundColor('#666666');
-      if (a.link === 'missing') li.appendText(' · no settings table link').setFontSize(9).setBold(true).setForegroundColor('#8a1c1c');
+    var mh = body.appendParagraph(String(m.label).toUpperCase()).setHeading(H.HEADING3);   // headings keep with the next line
+    mh.editAsText().setFontSize(11).setBold(true).setForegroundColor('#222222');
+    var sp = body.appendParagraph(''); sp.setHeading(H.NORMAL);
+    if (ck.stage) sp.appendText(m.ready + ' of ' + m.activities.length + ' handed off').setFontSize(10).setForegroundColor('#222222');
+    if (m.time) { var tt2 = timeText13_(m); sp.appendText((ck.stage ? '  ·  ' : '') + tt2.text).setFontSize(10).setBold(true).setForegroundColor(tt2.color); }
+    if (!m.activities.length) { sty13_(body.appendParagraph('No activities found.'), 10, GREY_13); return; }
+    var cols = ck.stage ? 3 : 1, arows = m.activities.map(function () { var x = []; for (var c = 0; c < cols; c++) x.push(''); return x; });
+    var at = body.appendTable(arows);
+    at.setBorderWidth(0.5).setBorderColor('#e0e0e0');
+    if (ck.stage) { at.setColumnWidth(0, 20); at.setColumnWidth(2, 150); }
+    m.activities.forEach(function (a, i) {
+      var row = at.getRow(i), ci = 0;
+      if (ck.stage) { var sc = pad13_(row.getCell(ci++), 2, 4); if (a.stage) swatch13_(sc.getChild(0).asParagraph(), a.stage, 10); }
+      var tp = pad13_(row.getCell(ci++), 2, 4).getChild(0).asParagraph();
+      tp.appendText(a.title).setFontSize(10).setBold(false).setForegroundColor('#222222');
+      if (a.tool) tp.appendText(' (' + a.tool + ')').setFontSize(9).setForegroundColor(GREY_13);
+      if (a.link === 'missing') tp.appendText('  · no settings table link').setFontSize(9).setBold(true).setForegroundColor(RED_13);
+      if (ck.stage) {
+        var stp = pad13_(row.getCell(ci++), 2, 4).getChild(0).asParagraph();
+        stp.appendText(a.stage ? (a.mostly ? stageText13_(a) : STAGE_SHORT_13[a.stage]) : '').setFontSize(9).setBold(false).setForegroundColor('#444444');
+      }
     });
-    spacer13_(body);
   });
 
-  if (r.finalized) {
-    section13_(body, 'Settings table tabs');
-    sty13_(body.appendParagraph(r.finalized.ticked + ' of ' + r.finalized.counted + ' tabs are marked finalized.'), 10, '#222222');
-    r.finalized.tabs.forEach(function (ft) {
-      var ok = ft.state === 'ticked';
-      var li = body.appendListItem('').setGlyphType(DocumentApp.GlyphType.BULLET);
-      li.appendText(ft.name + ': ').setFontSize(10).setForegroundColor('#222222');
-      li.appendText(finalizedText13(ft))
-        .setFontSize(10).setBold(true).setForegroundColor(ok ? '#1e6b2e' : '#8a1c1c');
-    });
+  // ── HOME AND SYLLABUS ──
+  if (r.home) {
+    section13_(body, 'HOME AND SYLLABUS');
+    var res = function (v) { return v === 'linked' ? ['✓ Linked', GREEN_13] : v === 'no link' ? ['? Not linked', AMBER_13] : ['? Not found on the Dev tab', AMBER_13]; };
+    kvTable13_(body, [
+      ['Home page', regionText13_(r.home, false), r.home && r.home.found ? r.home.stage : null],
+      ['Syllabus', regionText13_(r.syllabus, true), r.syllabus && r.syllabus.found ? r.syllabus.stage : null],
+      ['Instructor Guide'].concat(res(r.resources.guide)),
+      ['Course Suggestions Document'].concat(res(r.resources.suggestions))
+    ]);
   }
 
-  if (r.media && r.media.found) {
-    section13_(body, 'Media deliverables (Creative Brief tab)');
-    if (r.media.flagged.length) {
-      var n2 = r.media.flagged.length;
-      alertBox13_(body, W, n2 + ' completed ' + (n2 === 1 ? 'item' : 'items') + ' not yet added to the Dev tab',
-        r.media.flagged.map(function (i) { return i.type + ': ' + i.title + (i.row ? ' (row ' + i.row + ')' : ''); }));
-    } else {
-      sty13_(body.appendParagraph('No completed media is waiting to be added to the Dev tab.'), 10, '#1e6b2e');
+  // ── SETTINGS TABLE TABS ──
+  if (r.finalized) {
+    section13_(body, 'SETTINGS TABLE TABS');
+    var fp = body.appendParagraph(''); fp.setHeading(H.NORMAL);
+    fp.appendText(r.finalized.ticked + ' of ' + r.finalized.counted).setFontSize(10.5).setBold(true).setForegroundColor('#222222');
+    fp.appendText(' tabs are marked finalized.').setFontSize(10.5).setBold(false);
+    kvTable13_(body, r.finalized.tabs.map(function (ft) {
+      return [ft.name, finalizedText13(ft), ft.state === 'ticked' ? GREEN_13 : ft.state === 'none' ? GREY_13 : RED_13];
+    }));
+  }
+
+  // ── MEDIA DELIVERABLES ──
+  if (r.media) {
+    section13_(body, 'MEDIA DELIVERABLES');
+    if (!r.media.found) sty13_(body.appendParagraph('Not checked: ' + (r.media.reason || 'the Creative Brief could not be read') + '.'), 10, GREY_13);
+    else {
+      if (r.media.flagged.length) {
+        var n2 = r.media.flagged.length;
+        alertBox13_(body, W, n2 + ' completed ' + (n2 === 1 ? 'item is' : 'items are') + ' not yet added to the Dev tab',
+          r.media.flagged.map(function (i) { return i.type + ': ' + i.title + (i.row ? ' (Creative Brief, row ' + i.row + ')' : ''); }));
+      } else {
+        sty13_(body.appendParagraph('✓ No completed media is waiting to be added to the Dev tab.'), 10, GREEN_13);
+      }
+      r.media.reverse.forEach(function (i) { sty13_(body.appendParagraph('? Ticked “Link Added” but no Final Link: ' + i.type + ': ' + i.title), 10, AMBER_13); });
+      var st = Object.keys(r.media.byStatus).filter(function (k) { return k !== 'Cancelled'; });
+      if (st.length) kvTable13_(body, st.map(function (k) { return [k, String(r.media.byStatus[k]), '#222222']; }));
     }
-    r.media.reverse.forEach(function (i) { sty13_(body.appendParagraph('Ticked but no Final Link: ' + i.type + ': ' + i.title), 10, '#5c4400'); });
-    Object.keys(r.media.byStatus).forEach(function (k) {
-      if (k !== 'Cancelled') sty13_(body.appendParagraph(k + ': ' + r.media.byStatus[k]), 10, '#333333');
-    });
   }
-  if (r.notes && r.notes.length) {
-    section13_(body, 'Notes');
-    r.notes.forEach(function (n3) { sty13_(body.appendParagraph(n3), 10, '#333333'); });
+
+  // ── NOTES ──
+  section13_(body, 'NOTES');
+  var notes = r.notes.slice();
+  if (r.time && r.time.missing && r.time.missing.length) {
+    notes.push('No time entered for: ' + r.time.missing.map(function (x) { return x.title + ' (' + x.module + (x.reason === 'TBD' ? ', TBD' : '') + ')'; }).join('; ') + '.');
   }
+  if (!notes.length) notes.push('None.');
+  notes.forEach(function (n3) { sty13_(body.appendParagraph(n3), 10, '#333333'); });
+}
+
+/** A labelled list of coloured rows (icon | text · where) inside the summary box. Nothing is added for an empty list. */
+function attentionList13_(cell, title, items) {
+  if (!items.length) return;
+  var lp = cell.appendParagraph(''); lp.setSpacingBefore(10);
+  label13_(lp, title);
+  var t = cell.appendTable(items.map(function () { return ['', '']; }));
+  t.setBorderWidth(0.75).setBorderColor(items[0].border);
+  t.setColumnWidth(0, 18);
+  items.forEach(function (it, i) {
+    var row = t.getRow(i);
+    var ic = pad13_(row.getCell(0), 3, 4).setBackgroundColor(it.bg);
+    ic.getChild(0).asParagraph().setAlignment(DocumentApp.HorizontalAlignment.CENTER)
+      .setText(it.icon).editAsText().setFontSize(10).setBold(true).setForegroundColor(it.fg);
+    var tc = pad13_(row.getCell(1), 3, 8).setBackgroundColor(it.bg);
+    var p = tc.getChild(0).asParagraph();
+    p.appendText(it.text).setFontSize(10).setBold(false).setForegroundColor('#222222');
+    if (it.where) p.appendText('  · ' + it.where).setFontSize(8.5).setForegroundColor(GREY_13);
+  });
+}
+
+/** Two-column list with light lines: [label, value, colour or stage]. A stage puts its square before the value. */
+function kvTable13_(body, rows) {
+  var t = body.appendTable(rows.map(function () { return ['', '']; }));
+  t.setBorderWidth(0.5).setBorderColor('#e0e0e0');
+  t.setColumnWidth(0, 170);
+  rows.forEach(function (x, i) {
+    var row = t.getRow(i);
+    pad13_(row.getCell(0), 3, 4).getChild(0).asParagraph().setText(x[0]).editAsText().setFontSize(10).setBold(false).setForegroundColor('#555555');
+    var p = pad13_(row.getCell(1), 3, 4).getChild(0).asParagraph(), color = '#222222';
+    if (x[2] && STAGE_COLOR_13.hasOwnProperty(x[2])) { swatch13_(p, x[2], 10); p.appendText(' '); }
+    else if (x[2]) color = x[2];
+    p.appendText(x[1]).setFontSize(10).setBold(false).setForegroundColor(color);
+  });
+  return t;
 }
 
 /** Stage counts of a list of activities. */
@@ -828,15 +1094,9 @@ function stageBar13_(container, counts, total, width) {
   return t;
 }
 
-/** A small stage swatch at the end of paragraph p: a coloured square, or the striped picture for struck through. */
+/** A small stage square at the end of paragraph p: a picture with a grey frame (solid colour, or stripes for struck through). */
 function swatch13_(p, stage, px) {
-  if (stage === 'built') {
-    p.appendInlineImage(hatchBlob13_(px, px, true)).setWidth(px).setHeight(px);
-    return;
-  }
-  var ch = stage === 'drafted' ? '□' : '■';
-  p.appendText(ch).setFontSize(Math.round(px * 0.9)).setBold(false)
-    .setForegroundColor(stage === 'drafted' ? '#777777' : STAGE_COLOR_13[stage] || '#cccccc');
+  p.appendInlineImage(swatchBlob13_(stage, px)).setWidth(px).setHeight(px);
 }
 
 /** The colour key under the headline bar. */
@@ -873,8 +1133,8 @@ function label13_(p, text) {
   return p;
 }
 function section13_(body, text) {
-  var p = body.appendParagraph(text).setHeading(DocumentApp.ParagraphHeading.HEADING2);
-  p.editAsText().setForegroundColor(BLUE_13).setBold(true);
+  var p = body.appendParagraph(text).setHeading(DocumentApp.ParagraphHeading.HEADING2);   // headings keep with the next line
+  p.editAsText().setFontSize(13).setForegroundColor(BLUE_13).setBold(true);
   return p;
 }
 /** A short empty line after a table, so the next table doesn't touch it. */
@@ -1318,7 +1578,7 @@ function finalizedReport13_(tableId, gids) {
 function finalizedText13(t) {
   if (t.state === 'none') return 'no finalize box found';
   var extra = t.boxes > 1 && t.state !== 'ticked' ? ' (' + t.boxTicked + ' of ' + t.boxes + ' boxes ticked)' : '';
-  return (t.state === 'ticked' ? '✓ finalized' : '✗ not finalized') + extra;
+  return (t.state === 'ticked' ? '✓ Finalized' : '✗ Not finalized') + extra;
 }
 
 
@@ -1650,6 +1910,12 @@ function plainLines13_(r, short) {
   var mediaWaiting = r.media && r.media.found ? r.media.flagged.length : 0;
   head('Development Status Check');
   L.push(r.blueprint + ', checked ' + r.when + '.');
+
+  var S = summary13(r);
+  head('Summary');
+  L.push(S.verdict.map(function (v) { return v.text; }).join(' '));
+  S.attention.forEach(function (a) { L.push((a.level === 'red' ? 'Needs attention: ' : 'Worth a look: ') + a.text + '.'); });
+  S.ontrack.forEach(function (t) { L.push('On track: ' + t + '.'); });
 
   head('Course totals');
   if (!r.checks.stage && !r.checks.links) L.push('Not checked.');
