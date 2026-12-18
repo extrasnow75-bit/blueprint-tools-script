@@ -6,7 +6,7 @@
 // cycle's dates from the Course Design & Development Schedule calendar),
 // Course Length, Project Type, Faculty Developer and IDC.
 // ------------------------------------------------------------
-// Last updated on 2026-12-08 at 01:50 MST
+// Last updated on 2026-12-17 at 15:04 MST
 // ------------------------------------------------------------
 //
 // UI: section 5 of Sidebar10.html (Project Setup Assistant). Spec: HANDOFF.md
@@ -42,11 +42,12 @@
 // chips).
 // ============================================================
 
-var BP_VER_Code18 = '2026-12-08 01:50';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code18 = '2026-12-17 15:04';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 // The live Multi-Semester List. Only Boise State accounts can open it; anyone
 // else is asked for a link to a copy they can open (remembered per user).
-var MSL_SHEET_ID_18   = '1vlDDuro4pwPk0JDLXQmMH3sVCT2JmYKKTKhjYeDP05A';
+// TESTING: points at a test copy of the list. Put the live ID back after testing. Live list ID: 1vlDDuro4pwPk0JDLXQmMH3sVCT2JmYKKTKhjYeDP05A
+var MSL_SHEET_ID_18   = '1-K_MrN-6aiPsYQf4Fmf2Wc_06qXandWFCJZlVDnfD2s';
 var MSL_USER_PROP_18  = 'bp.msl.sheetId';
 var MSL_TAB_RE_18     = /^\s*(spring|summer|fall)\s+(\d{4})\s*$/i;
 var MSL_SEASON_ORDER_18 = { spring: 1, summer: 2, fall: 3 };
