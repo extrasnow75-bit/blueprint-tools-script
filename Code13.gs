@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-17 at 10:00 MST
+// Last updated on 2026-12-18 at 11:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-17 10:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-18 11:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -564,22 +564,27 @@ var BLUE_13 = '#0033a0';
 var HATCH_CACHE_13 = {};
 
 /** The striped "struck through" picture, drawn at exactly w x h pixels so it never stretches. */
-function hatchBlob13_(w, h) {
+function hatchBlob13_(w, h, outline) {
   w = Math.max(2, Math.min(1200, Math.round(w || 12))); h = Math.max(2, Math.round(h || 12));
-  var key = w + 'x' + h;
-  if (!HATCH_CACHE_13[key]) HATCH_CACHE_13[key] = hatchPng13(w, h).map(function (b) { return b > 127 ? b - 256 : b; });
+  var key = w + 'x' + h + (outline ? 'o' : '');
+  if (!HATCH_CACHE_13[key]) HATCH_CACHE_13[key] = hatchPng13(w, h, outline).map(function (b) { return b > 127 ? b - 256 : b; });
   return Utilities.newBlob(HATCH_CACHE_13[key], 'image/png', 'struck-through.png');
 }
 
 /**
  * PURE. A grey-on-white diagonal-stripe PNG, w x h pixels, as bytes 0-255.
+ * outline = true draws a 1-pixel grey frame (for the small key and list squares,
+ * which looked faint without one in Greg's test doc, 2026-12-18).
  * Uncompressed (stored) deflate, so no zip library is needed; the pictures are tiny.
  */
-function hatchPng13(w, h) {
+function hatchPng13(w, h, outline) {
   var raw = [];
   for (var y = 0; y < h; y++) {
     raw.push(0);   // filter: none
-    for (var x = 0; x < w; x++) raw.push((x + y) % 6 < 2 ? 0x99 : 0xff);
+    for (var x = 0; x < w; x++) {
+      var edge = outline && (x === 0 || y === 0 || x === w - 1 || y === h - 1);
+      raw.push(edge ? 0x77 : ((x + y) % 6 < 2 ? 0x99 : 0xff));
+    }
   }
   var z = [0x78, 0x01];
   for (var off = 0; off < raw.length || off === 0; off += 65535) {
@@ -826,7 +831,7 @@ function stageBar13_(container, counts, total, width) {
 /** A small stage swatch at the end of paragraph p: a coloured square, or the striped picture for struck through. */
 function swatch13_(p, stage, px) {
   if (stage === 'built') {
-    p.appendInlineImage(hatchBlob13_(px, px)).setWidth(px).setHeight(px);
+    p.appendInlineImage(hatchBlob13_(px, px, true)).setWidth(px).setHeight(px);
     return;
   }
   var ch = stage === 'drafted' ? '□' : '■';
