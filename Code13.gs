@@ -7,7 +7,7 @@
 // the credit-hour guideline, settings-table tabs marked finalized, and Media
 // Deliverables that are Completed but not yet added to the Dev tab.
 // ------------------------------------------------------------
-// Last updated on 2026-12-18 at 15:00 MST
+// Last updated on 2026-12-18 at 17:00 MST
 // ------------------------------------------------------------
 //
 // Spec: docs/dev-handoff/HANDOFF.md section 3.4. Mockups: Main.png (setup),
@@ -46,7 +46,7 @@
 
 // Review stages, lowest first. 'revised' (yellow) is handled separately: any
 // yellow makes an activity Revised (Greg's rule).
-var BP_VER_Code13 = '2026-12-18 15:00';  // keep equal to "Last updated on" above; Code14.gs reads it
+var BP_VER_Code13 = '2026-12-18 17:00';  // keep equal to "Last updated on" above; Code14.gs reads it
 
 var STAGE_ORDER_13 = ['untouched', 'drafted', 'green', 'purple', 'built'];
 var STAGE_LABEL_13 = {
@@ -363,6 +363,7 @@ function reportKind13_(format) {
  * named "Status Check <date> <kind>" are ever touched.
  */
 function saveStatusReport13(report, dest, format, replace, tabId, title0) {
+  report = applyFixes13(report);   // the designer's corrections from the sidebar, if any
   var stamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
   var plain = (format === 'plain' || format === 'plainshort');
   var lines = plain ? plainLines13_(report, format === 'plainshort').map(function (t) { return { text: t, h: 0 }; })
@@ -513,7 +514,7 @@ function renameTab13_(doc, tabId, title) {
 
 /** Plain text version for the sidebar's copy box (e.g. to paste into QuickBase). */
 function statusPlainText13(report, short) {
-  return plainLines13_(report, !!short).join('\n');
+  return plainLines13_(applyFixes13(report), !!short).join('\n');
 }
 
 /**
@@ -740,13 +741,18 @@ function summary13(r) {
   var ck = r.checks || {}, T = r.totals || {}, tot = T.activities || 0, sm = T.summary || {};
   var mods = (r.modules || []).filter(function (m) { return !m.extra; });
   var att = [], ok = [], kpis = [], verdict = [];
-  function red(icon, text, where) { att.push({ level: 'red', icon: icon, text: text, where: where }); }
-  function amber(icon, text, where) { att.push({ level: 'amber', icon: icon, text: text, where: where }); }
+  var gone = (r.fixes && r.fixes.dismissed) || {}, dismissed = [];
+  function add(level, id, icon, text, where) {
+    var it = { id: id, level: level, icon: icon, text: text, where: where };
+    if (gone.hasOwnProperty(id)) dismissed.push({ id: id, text: text, reason: gone[id] || '' }); else att.push(it);
+  }
+  function red(id, icon, text, where) { add('red', id, icon, text, where); }
+  function amber(id, icon, text, where) { add('amber', id, icon, text, where); }
 
   // Media first: it is the one thing someone has to go and do today.
   if (r.media && r.media.found && r.media.flagged.length) {
     var nf = r.media.flagged.length;
-    red('!', nf + ' completed media ' + (nf === 1 ? 'item is' : 'items are') + ' not on the Dev tab', 'Media deliverables');
+    red('media', '!', nf + ' completed media ' + (nf === 1 ? 'item is' : 'items are') + ' not on the Dev tab', 'Media deliverables');
   }
   var done = [], notStarted = [], empty = [];
   if (ck.stage) {
@@ -757,8 +763,8 @@ function summary13(r) {
       else if (m.counts.untouched === n) notStarted.push(modShort13_(m));
       else if (m.ready === 0) empty.push(modShort13_(m));
     });
-    notStarted.forEach(function (s) { red('!', s + ' has not been started (nothing handed off)', 'Modules at a glance'); });
-    if (empty.length) amber('!', joinAnd13_(empty) + (empty.length === 1 ? ' has' : ' have') + ' nothing handed off yet', 'Modules at a glance');
+    notStarted.forEach(function (s) { red('notstarted:' + s, '!', s + ' has not been started (nothing handed off)', 'Modules at a glance'); });
+    if (empty.length) amber('empty', '!', joinAnd13_(empty) + (empty.length === 1 ? ' has' : ' have') + ' nothing handed off yet', 'Modules at a glance');
     verdict.push({ text: sm.handedOff + ' of ' + tot + ' activities (' + pctOf13_(sm.handedOff, tot) + '%) are handed off to the Dev team.', bold: true });
     if (done.length) verdict.push({ text: joinAnd13_(done) + (done.length === 1 ? ' is' : ' are') + ' done.' });
     if (notStarted.length) verdict.push({ text: joinAnd13_(notStarted) + (notStarted.length === 1 ? ' has' : ' have') + ' not been started.' });
@@ -768,40 +774,40 @@ function summary13(r) {
     var timed = mods.filter(function (m) { return m.time; });
     var over = timed.filter(function (m) { return m.time.status.type === 'over'; });
     var under = timed.filter(function (m) { return m.time.status.type === 'under'; });
-    over.forEach(function (m) { red('▲', modShort13_(m) + ' is over the time target by ' + m.time.status.diff, 'Modules at a glance'); });
-    under.forEach(function (m) { amber('▼', modShort13_(m) + ' is under the time target by ' + m.time.status.diff, 'Modules at a glance'); });
+    over.forEach(function (m) { red('over:' + modShort13_(m), '▲', modShort13_(m) + ' is over the time target by ' + m.time.status.diff, 'Modules at a glance'); });
+    under.forEach(function (m) { amber('under:' + modShort13_(m), '▼', modShort13_(m) + ' is under the time target by ' + m.time.status.diff, 'Modules at a glance'); });
     var inT = timed.length - over.length - under.length, bits = [];
     if (over.length) bits.push(over.length + ' over'); if (under.length) bits.push(under.length + ' under');
     kpis.push({ big: String(inT), of: ' of ' + timed.length, label: 'modules within the time target', note: bits.length ? bits.join(', ') : 'all within', color: bits.length ? RED_13 : GREEN_13 });
     var miss = (r.time.missing || []).length;
-    if (miss) amber('?', miss + (miss === 1 ? ' activity has' : ' activities have') + ' no time entered', 'Notes');
+    if (miss) amber('notime', '?', miss + (miss === 1 ? ' activity has' : ' activities have') + ' no time entered', 'Notes');
   }
   if (ck.links) {
     var missing = [];
     (r.modules || []).forEach(function (m) { m.activities.forEach(function (a) { if (a.link === 'missing') missing.push(a.title); }); });
-    if (missing.length) red('!', missing.length + (missing.length === 1 ? ' activity has' : ' activities have') + ' no settings table link: ' + listSome13_(missing, 3), 'Module details');
+    if (missing.length) red('links', '!', missing.length + (missing.length === 1 ? ' activity has' : ' activities have') + ' no settings table link: ' + listSome13_(missing, 3), 'Module details');
     else if (T.linksExpected) ok.push('Every activity that needs one has a settings table link');
     kpis.push({ big: String(T.linksPresent), of: ' of ' + T.linksExpected, label: 'settings table links', note: missing.length ? missing.length + ' missing' : 'all linked', color: missing.length ? RED_13 : GREEN_13 });
   }
   if (r.finalized) {
     var notFin = r.finalized.tabs.filter(function (t) { return t.state === 'unticked'; });
-    if (notFin.length) red('!', notFin.length + ' settings ' + (notFin.length === 1 ? 'tab is' : 'tabs are') + ' not finalized', 'Settings table tabs');
+    if (notFin.length) red('tabs', '!', notFin.length + ' settings ' + (notFin.length === 1 ? 'tab is' : 'tabs are') + ' not finalized', 'Settings table tabs');
     else if (r.finalized.counted) ok.push('Every settings table tab is marked finalized');
     kpis.push({ big: String(r.finalized.ticked), of: ' of ' + r.finalized.counted, label: 'settings tabs finalized', note: notFin.length ? notFin.length + ' not yet' : 'all finalized', color: notFin.length ? RED_13 : GREEN_13 });
   }
   if (r.home) {
     [['Home page', r.home], ['Syllabus', r.syllabus]].forEach(function (x) {
-      if (!x[1] || !x[1].found) amber('?', 'The ' + x[0].toLowerCase() + ' section was not found', 'Home and syllabus');
-      else if (x[1].untouched) amber('!', 'The ' + x[0].toLowerCase() + ' is still the untouched template', 'Home and syllabus');
+      if (!x[1] || !x[1].found) amber('home:' + x[0], '?', 'The ' + x[0].toLowerCase() + ' section was not found', 'Home and syllabus');
+      else if (x[1].untouched) amber('home:' + x[0], '!', 'The ' + x[0].toLowerCase() + ' is still the untouched template', 'Home and syllabus');
       else if (STAGE_READY_13[x[1].stage]) ok.push(x[0] + ': ' + STAGE_SHORT_13[x[1].stage]);
     });
     [['Instructor Guide', r.resources.guide], ['Course Suggestions Document', r.resources.suggestions]].forEach(function (x) {
       if (x[1] === 'linked') ok.push('The ' + x[0] + ' is linked');
-      else amber('?', 'The ' + x[0] + ' is ' + (x[1] === 'not found' ? 'not found on the Dev tab' : 'not linked'), 'Home and syllabus');
+      else amber('res:' + x[0], '?', 'The ' + x[0] + ' is ' + (x[1] === 'not found' ? 'not found on the Dev tab' : 'not linked'), 'Home and syllabus');
     });
   }
   if (r.media && r.media.found) {
-    if (r.media.reverse.length) amber('?', r.media.reverse.length + ' media ' + (r.media.reverse.length === 1 ? 'item is' : 'items are') + ' ticked “Link Added” but have no Final Link', 'Media deliverables');
+    if (r.media.reverse.length) amber('reverse', '?', r.media.reverse.length + ' media ' + (r.media.reverse.length === 1 ? 'item is' : 'items are') + ' ticked “Link Added” but have no Final Link', 'Media deliverables');
     if (!r.media.flagged.length) ok.push('No completed media is waiting to be added to the Dev tab');
   }
   if (ck.stage && done.length) {
@@ -813,7 +819,75 @@ function summary13(r) {
   var nRed = att.filter(function (a) { return a.level === 'red'; }).length;
   verdict.push(att.length ? { text: att.length + (att.length === 1 ? ' thing needs' : ' things need') + ' attention.', color: nRed ? RED_13 : AMBER_13, bold: true }
                           : { text: 'Nothing needs attention.', color: GREEN_13, bold: true });
-  return { verdict: verdict, kpis: kpis, attention: att, ontrack: ok };
+  var nFix = (r.corrections || []).length;
+  return { verdict: verdict, kpis: kpis, attention: att, ontrack: ok, dismissed: dismissed, corrected: nFix };
+}
+
+// ── FIX-IT STEP (Greg, 2026-12-18) ──
+// The designer can correct what the check misread before saving or copying the
+// report. Corrections travel with the report as report.fixes:
+//   { stages: {'<module index>.<activity index>': stage}, tabs: {gid: 'ticked'|'unticked'},
+//     dismissed: {attentionId: reason}, note: '...' }
+// They change only this report. The blueprint, the settings table and the script
+// are untouched, nobody is notified, and the next run starts from what is read again.
+// Every correction is listed in the report's Notes.
+
+/** PURE. A copy of the report with the designer's corrections applied and listed in report.corrections and the notes. */
+function applyFixes13(report) {
+  var f = report && report.fixes;
+  if (!f) return report;
+  var r = JSON.parse(JSON.stringify(report)), out = [];
+  var stages = f.stages || {}, changed = false;
+  Object.keys(stages).forEach(function (key) {
+    var ij = key.split('.'), m = r.modules[+ij[0]], a = m && m.activities[+ij[1]], to = stages[key];
+    if (!a || !a.stage || !STAGE_LABEL_13[to] || a.stage === to) return;
+    a.correctedFrom = a.stage;
+    out.push('Stage changed by the designer: ' + a.title + ' (' + modShort13_(m) + '), ' + STAGE_SHORT_13[a.stage] + ' → ' + STAGE_SHORT_13[to] + '.');
+    a.pct = STAGE_READY_13[to] ? 100 : (to === 'untouched' ? 0 : (STAGE_READY_13[a.stage] ? 0 : a.pct));
+    a.stage = to; delete a.mostly; delete a.waiting;
+    changed = true;
+  });
+  if (changed) {   // recount everything that depends on stages
+    var T = r.totals, K = ['untouched', 'drafted', 'green', 'purple', 'revised', 'built'];
+    T.stages = {}; T.mostly = {}; T.ready = 0; K.forEach(function (k) { T.stages[k] = 0; });
+    r.modules.forEach(function (m) {
+      var c = {}, sum = 0; K.forEach(function (k) { c[k] = 0; }); m.ready = 0; m.mostly = 0;
+      m.activities.forEach(function (a) {
+        if (!a.stage) return;
+        c[a.stage]++; T.stages[a.stage]++; sum += a.pct || 0;
+        if (STAGE_READY_13[a.stage]) m.ready++;
+        if (a.mostly) { m.mostly++; T.mostly[a.mostly] = (T.mostly[a.mostly] || 0) + 1; }
+      });
+      m.counts = c; m.pct = m.activities.length ? Math.round(sum / m.activities.length) : 0; T.ready += m.ready;
+    });
+    var st = T.stages;
+    T.summary = { notStarted: st.untouched + st.drafted, approved: st.green + st.revised, handedOff: st.green + st.purple + st.revised + st.built, devDone: st.built };
+    if (r.themes) r.themes = buildThemes13_(r.modules, r.themes.list.map(function (g) { return g.name; }));
+  }
+  if (r.finalized && f.tabs) {
+    r.finalized.tabs.forEach(function (t) {
+      var to = f.tabs[t.gid];
+      if ((to !== 'ticked' && to !== 'unticked') || to === t.state) return;
+      out.push('Settings tab marked ' + (to === 'ticked' ? 'finalized' : 'not finalized') + ' by the designer: ' + t.name + ' (the check read: ' + finalizedText13(t).replace(/^[✓✗] /, '').toLowerCase() + ').');
+      t.correctedFrom = t.state; t.state = to;
+      if (to === 'ticked') t.boxTicked = t.boxes;
+    });
+    var ticked = 0, counted = 0;
+    r.finalized.tabs.forEach(function (t) { if (t.state !== 'none') { counted++; if (t.state === 'ticked') ticked++; } });
+    r.finalized.ticked = ticked; r.finalized.counted = counted;
+  }
+  var note = String(f.note || '').trim();
+  r.corrections = out;   // dismissals are listed separately, in the summary
+  r.notes = (r.notes || []).concat(out);
+  if (note) r.notes.push('Designer’s note: ' + note);
+  return r;
+}
+
+/** For the sidebar's fix panel: the attention list and corrections after applying the current fixes. Reads nothing. */
+function fixPreview13(report) {
+  var r = applyFixes13(report), S = summary13(r);
+  return { attention: S.attention, dismissed: S.dismissed, verdict: S.verdict.map(function (v) { return v.text; }).join(' '),
+    changes: (r.notes || []).filter(function (n) { return /by the designer/.test(n); }) };
 }
 
 function styledReport13_(body, r) {
@@ -838,6 +912,10 @@ function styledReport13_(body, r) {
     tx.setFontSize(12).setBold(!!v.bold).setForegroundColor(v.color || (v.bold ? BLUE_13 : '#222222'));
   });
   vp.setSpacingAfter(6);
+  if (S.corrected) {
+    var cp = bc.appendParagraph('Corrected by the designer: ' + S.corrected + (S.corrected === 1 ? ' item' : ' items') + ' (listed under Notes).');
+    cp.setHeading(H.NORMAL).setSpacingAfter(6); cp.editAsText().setFontSize(9).setItalic(true).setBold(false).setForegroundColor(GREY_13);
+  }
   if (S.kpis.length) {
     var kt = bc.appendTable([S.kpis.map(function () { return ''; })]);
     kt.setBorderWidth(1).setBorderColor('#c9d3e6');
@@ -862,6 +940,9 @@ function styledReport13_(body, r) {
   }));
   attentionList13_(bc, 'ON TRACK', S.ontrack.map(function (s) {
     return { icon: '✓', text: s, fg: GREEN_13, bg: '#eef8f0', border: '#b7dcc0' };
+  }));
+  attentionList13_(bc, 'DISMISSED BY THE DESIGNER', S.dismissed.map(function (d) {
+    return { icon: '–', text: d.text, where: d.reason ? 'reason: ' + d.reason : '', fg: GREY_13, bg: '#f4f4f4', border: '#d6d6d6' };
   }));
 
   // ── MODULES AT A GLANCE ──
@@ -954,6 +1035,7 @@ function styledReport13_(body, r) {
       if (ck.stage) {
         var stp = pad13_(row.getCell(ci++), 2, 4).getChild(0).asParagraph();
         stp.appendText(a.stage ? (a.mostly ? stageText13_(a) : STAGE_SHORT_13[a.stage]) : '').setFontSize(9).setBold(false).setForegroundColor('#444444');
+        if (a.correctedFrom) stp.appendText(' · corrected').setFontSize(8.5).setItalic(true).setForegroundColor(GREY_13);
       }
     });
   });
@@ -1916,6 +1998,8 @@ function plainLines13_(r, short) {
   L.push(S.verdict.map(function (v) { return v.text; }).join(' '));
   S.attention.forEach(function (a) { L.push((a.level === 'red' ? 'Needs attention: ' : 'Worth a look: ') + a.text + '.'); });
   S.ontrack.forEach(function (t) { L.push('On track: ' + t + '.'); });
+  S.dismissed.forEach(function (d) { L.push('Dismissed by the designer: ' + d.text + (d.reason ? ' (' + d.reason + ')' : '') + '.'); });
+  if (S.corrected) L.push('Corrected by the designer: ' + S.corrected + (S.corrected === 1 ? ' item' : ' items') + ' (listed under Notes).');
 
   head('Course totals');
   if (!r.checks.stage && !r.checks.links) L.push('Not checked.');

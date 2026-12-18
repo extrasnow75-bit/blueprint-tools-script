@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-18 at 15:00 MST
+<!-- Blueprint Tools — Sidebar13.html | Last updated on 2026-12-18 at 17:00 MST
 
      UI for "Development Status Check" (Code13.gs). Setup screen built to
      docs/dev-handoff/mockups/Main.png; results to StatusResultsB.png, in the
@@ -421,6 +421,115 @@ function renderGroups() {
   $('groups').innerHTML = h;
 }
 
+// ── FIX-IT STEP (Greg, 2026-12-18) ──
+// Corrections live in REPORT.fixes and go to the server with the report, which
+// applies them (applyFixes13) when saving or copying. Nothing else changes.
+var STAGE_OPTS = [['untouched', 'Untouched template'], ['drafted', 'Drafted, not highlighted'], ['green', 'Ready for QA (green)'], ['purple', 'Approved by QA (purple)'], ['revised', 'Revised (yellow)'], ['built', 'Done by Dev (struck through)']];
+function fixPanelHtml(r) {
+  var h = '<details class="grp" id="fixBox"><summary><span>Fix what the check got wrong</span><span class="st" id="fixCount">optional</span></summary>' +
+    '<p class="m sh">If the check misread something, correct it here before you create or copy the report. Corrections change only that report: your blueprint and settings table stay as they are, nobody is notified, and the next run starts fresh. The report lists every correction.</p>' +
+    '<p class="lbl2">Needs attention</p><div id="fixAtt"><p class="m sh">Loading…</p></div>';
+  if (r.checks.stage && r.modules.length) {
+    h += '<p class="lbl2">Change an activity’s stage</p>' +
+      '<select class="sel" id="fxMod" aria-label="Module">' + r.modules.map(function (m, i) { return '<option value="' + i + '">' + esc(m.label) + '</option>'; }).join('') + '</select>' +
+      '<select class="sel" id="fxAct" aria-label="Activity"></select>' +
+      '<select class="sel" id="fxStage" aria-label="Correct stage">' + STAGE_OPTS.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<button class="btn2" type="button" id="fxStageGo" style="margin-top:4px">Change this activity’s stage</button>';
+  }
+  if (r.finalized && r.finalized.tabs.length) {
+    h += '<p class="lbl2">Settings table tabs</p>' + r.finalized.tabs.map(function (t) {
+      var read = t.state === 'ticked' ? '✓ Finalized' : t.state === 'unticked' ? '✕ Not finalized' : 'No finalize box found';
+      return '<label class="m" style="display:block;margin-top:4px">' + esc(t.name) + '<select class="sel fxTab" data-gid="' + esc(t.gid) + '">' +
+        '<option value="">As read: ' + read + '</option><option value="ticked">Finalized</option><option value="unticked">Not finalized</option></select></label>';
+    }).join('');
+  }
+  h += '<p class="lbl2">Note for the report</p><textarea class="tbox" id="fxNote" maxlength="1000" style="min-height:60px" aria-label="Note for the report" placeholder="Optional. Shown under Notes in the report."></textarea>' +
+    '<p class="lbl2">Your corrections</p><div id="fixList"><p class="m sh">None yet.</p></div>' +
+    '<p class="m sh" style="margin-top:6px">The results above still show what the check read; the corrections appear in the report you create or copy.</p></details>';
+  return h;
+}
+
+function fixes() {
+  if (!REPORT.fixes) REPORT.fixes = { stages: {}, tabs: {}, dismissed: {}, note: '' };
+  return REPORT.fixes;
+}
+
+function initFix(r) {
+  if (!$('fixBox')) return;
+  var f = fixes();
+  function fillActs() {
+    var m = r.modules[+$('fxMod').value];
+    $('fxAct').innerHTML = m.activities.map(function (a, j) { return a.stage ? '<option value="' + j + '">' + esc(a.title) + ' (' + esc(LABEL[a.stage] || a.stage) + ')</option>' : ''; }).join('');
+  }
+  if ($('fxMod')) {
+    fillActs();
+    $('fxMod').addEventListener('change', fillActs);
+    $('fxStageGo').addEventListener('click', function () {
+      var mi = $('fxMod').value, ai = $('fxAct').value; if (ai === '') return;
+      var a = r.modules[+mi].activities[+ai], to = $('fxStage').value, key = mi + '.' + ai;
+      if (a.stage === to) delete f.stages[key]; else f.stages[key] = to;
+      refreshFix();
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.fxTab'), function (s) {
+    s.addEventListener('change', function () {
+      var t = r.finalized.tabs.filter(function (x) { return String(x.gid) === s.getAttribute('data-gid'); })[0];
+      if (!s.value || (t && t.state === s.value)) delete f.tabs[s.getAttribute('data-gid')]; else f.tabs[s.getAttribute('data-gid')] = s.value;
+      refreshFix();
+    });
+  });
+  $('fxNote').addEventListener('input', function () { f.note = this.value; countFix(); });
+  refreshFix();
+}
+
+function countFix() {
+  var f = fixes(), n = Object.keys(f.stages).length + Object.keys(f.tabs).length + Object.keys(f.dismissed).length + (String(f.note || '').trim() ? 1 : 0);
+  $('fixCount').textContent = n ? n + (n === 1 ? ' correction' : ' corrections') : 'optional';
+  $('fixCount').className = 'st' + (n ? ' look' : '');
+}
+
+function refreshFix() {
+  countFix();
+  var r = REPORT, f = fixes();
+  // Your corrections: stage changes, each with Undo.
+  var items = Object.keys(f.stages).map(function (key) {
+    var ij = key.split('.'), m = r.modules[+ij[0]], a = m.activities[+ij[1]];
+    return '<div class="kv" style="align-items:center"><span>' + esc(a.title) + ': ' + esc(LABEL[a.stage]) + ' → <b>' + esc(LABEL[f.stages[key]]) + '</b></span><button class="linkbtn fxUndo" type="button" data-key="' + esc(key) + '">Undo</button></div>';
+  });
+  Object.keys(f.tabs).forEach(function (g) {
+    var t = r.finalized.tabs.filter(function (x) { return String(x.gid) === g; })[0];
+    if (t) items.push('<div class="kv"><span>' + esc(t.name) + ' marked <b>' + (f.tabs[g] === 'ticked' ? 'finalized' : 'not finalized') + '</b></span></div>');
+  });
+  $('fixList').innerHTML = items.length ? items.join('') : '<p class="m sh">None yet.</p>';
+  Array.prototype.forEach.call(document.querySelectorAll('.fxUndo'), function (b) {
+    b.addEventListener('click', function () { delete f.stages[b.getAttribute('data-key')]; refreshFix(); });
+  });
+  // Needs attention: ask the server, which knows the rules (summary13).
+  google.script.run.withSuccessHandler(function (p) {
+    var h = p.attention.length ? '' : '<p class="m ok">Nothing needs attention.</p>';
+    h += p.attention.map(function (a) {
+      return '<div class="fxItem" style="border-left:3px solid ' + (a.level === 'red' ? '#8a1c1c' : '#7a5a00') + ';padding:4px 6px;margin:4px 0;background:' + (a.level === 'red' ? '#fdf1f1' : '#fff8dc') + '">' +
+        '<p class="m" style="margin:0">' + esc(a.text) + '</p>' +
+        '<button class="linkbtn fxDis" type="button" data-id="' + esc(a.id) + '" style="min-height:28px">Dismiss: this is wrong</button>' +
+        '<div class="fxWhy" hidden><input class="inp" type="text" maxlength="200" placeholder="Why? (optional, shown in the report)" aria-label="Why dismiss this?">' +
+        '<button class="btn2 fxDisGo" type="button" style="min-height:36px;margin:2px 0 0">Dismiss</button><button class="linkbtn fxDisNo" type="button">Cancel</button></div></div>';
+    }).join('');
+    if (p.dismissed.length) h += '<p class="m sh" style="margin-top:6px">Dismissed (listed in the report as dismissed by the designer):</p>' + p.dismissed.map(function (d) {
+      return '<div class="kv" style="align-items:center"><span><s>' + esc(d.text) + '</s>' + (d.reason ? ' <span class="m sh">(' + esc(d.reason) + ')</span>' : '') + '</span><button class="linkbtn fxRestore" type="button" data-id="' + esc(d.id) + '">Undo</button></div>';
+    }).join('');
+    $('fixAtt').innerHTML = h;
+    Array.prototype.forEach.call(document.querySelectorAll('.fxItem'), function (row) {
+      var id = row.querySelector('.fxDis').getAttribute('data-id'), why = row.querySelector('.fxWhy');
+      row.querySelector('.fxDis').addEventListener('click', function () { why.hidden = false; why.querySelector('input').focus(); });
+      row.querySelector('.fxDisNo').addEventListener('click', function () { why.hidden = true; });
+      row.querySelector('.fxDisGo').addEventListener('click', function () { f.dismissed[id] = why.querySelector('input').value.trim(); refreshFix(); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.fxRestore'), function (b) {
+      b.addEventListener('click', function () { delete f.dismissed[b.getAttribute('data-id')]; refreshFix(); });
+    });
+  }).withFailureHandler(function (e) { $('fixAtt').innerHTML = '<p class="m no">Could not update the list: ' + esc(e && e.message || e) + '</p>'; }).fixPreview13(REPORT);
+}
+
 function render(r) {
   var h = '<h3>Status Check Results</h3><p class="intro">' + esc(r.when) + ' · ' + r.totals.activities + ' activities · ' + countText(r) + (r.ms ? ' · checked in ' + fmtTime(r.ms) : '') + '</p>';
   if (r.media && r.media.found && r.media.flagged.length) h += '<div class="m bad" style="margin:0 0 8px">⚠ ' + r.media.flagged.length + ' completed media item' + (r.media.flagged.length === 1 ? '' : 's') + ' not yet added to the Dev tab (see Media deliverables, below).</div>';
@@ -476,7 +585,8 @@ function render(r) {
     }
   }
   if (r.notes.length) h += '<hr>' + r.notes.map(function (n) { return '<p class="m no">' + esc(n) + '</p>'; }).join('');
-  h += '<hr><details class="grp" id="exportBox"><summary><span>Export the report</span><span class="st">optional</span></summary>' +
+  h += '<hr>' + fixPanelHtml(r);
+  h += '<details class="grp" id="exportBox"><summary><span>Export the report</span><span class="st">optional</span></summary>' +
     '<p class="m sh">Nothing is saved until you press “Create report”.</p>' +
     '<p class="lbl2">1. What to create (tick one or both)</p>' +
     '<label class="chk"><input type="checkbox" id="fFull" checked> <span>Full graphical report (headings, progress bars)</span></label>' +
@@ -496,6 +606,7 @@ function render(r) {
     '</details>' +
     '<button class="btn" type="button" id="again" style="margin-top:10px">Run again</button>';
   $('results').innerHTML = h; $('results').hidden = false; window.scrollTo(0, 0);
+  try { initFix(r); } catch (eFix) { if ($('fixAtt')) $('fixAtt').innerHTML = '<p class="m no">The fix panel could not start: ' + esc(eFix && eFix.message || eFix) + '</p>'; }   // never blocks exporting
   $('again').addEventListener('click', function () { $('results').hidden = true; $('setup').hidden = false; });
   VIEW = 'module'; ONLY = !!$('onlyNR'); renderGroups();
   $('vMod').addEventListener('click', function () { setView('module'); });
